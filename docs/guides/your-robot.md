@@ -217,8 +217,8 @@ With the CRX-3iA you'll see:
   raises its wrist by the gripper's length, so urdf2vla checks with inverse kinematics that the hand can reach the
   whole work area pointing down, and brings the table in until it can.
 - **`import_robot`** — `needs_input`: FANUC's zero pose doesn't point the hand at the table, so it proposes a starting
-  pose found by inverse kinematics and asks `robot.default_pose`. The proposal is the same on every machine, and it is
-  the pose the [published FANUC model](../models.md#crx3ia) was trained from.
+  pose found by inverse kinematics and asks `robot.default_pose`. The proposal is the pose the
+  [published FANUC model](../models.md#crx3ia) was trained from.
 
 Answer on the command line, then run the step named in `next` and continue:
 

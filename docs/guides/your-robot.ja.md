@@ -206,7 +206,7 @@ CRX-3iA では次のようになります。
 - **`configure_task`** — 「台を 10 cm 手前に寄せました」。CRX-3iA は小さく、グリッパを真下に向けるとその長さの分だけ
   手首が高くなります。urdf2vla は、手先を真下に向けたまま作業域の全体に届くかを逆運動学（IK）で確かめ、届くまで台を手前に寄せます。
 - **`import_robot`** — `needs_input`。FANUC の URDF のゼロ姿勢は手先が台の方を向かないので、IK で求めた初期姿勢を提案し、
-  `robot.default_pose` を質問します。提案はどのマシンでも同じで、[公開した FANUC のモデル](../models.md#crx3ia)の学習の初期姿勢です。
+  `robot.default_pose` を質問します。提案は、[公開した FANUC のモデル](../models.md#crx3ia)の学習の初期姿勢です。
 
 コマンドで答え、`next` の工程を実行して続けます。
 
