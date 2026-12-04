@@ -33,6 +33,7 @@ urdf2vla doctor                    # 最初に実行環境を検査する（GPU 
 bash docker/build.sh               # 初回だけ（image urdf2vla/isaaclab_arena:b9e37c5 がなければ）。30〜60 分かかるので事前にユーザに伝える
 bash docker/run.sh                 # シミュレーション用コンテナ urdf2vla-sim。何度実行しても安全（止まっていれば起動するだけ）
 urdf2vla init projects/<name> --urdf <URDF の絶対パス>
+urdf2vla init projects/<name> --from-model <HF のモデル ID>   # 公開したモデルを試すとき（docs/models.md の表。同じロボット・学習の初期姿勢で作り、約 12 GB を取得する）
 urdf2vla status --project projects/<name>   # 各工程の状態と next
 urdf2vla <skill> --project projects/<name> [オプション]   # Skill の実行（オプションは `urdf2vla <skill> --help`）
 urdf2vla skills --json              # Skill 一覧（phase・入出力・前提）
@@ -82,6 +83,8 @@ GR00T の Skill はコンテナ urdf2vla-gr00t で動く（`bash docker/run.sh g
     ユーザに「大きな GPU のマシンに GR00T の image を用意し、train.sh の先頭に書いた `docker run` で学習する」と伝える。クラウドへのアップロードや HF への push は勝手にしない
 12. `evaluate_vla --replay --dataset <名前>` — 学習前の検証（変換データの行動をサーバが返す）。
     学習済みなら `evaluate_vla --model <checkpoint のディレクトリ>`。結果は `build/eval_report.yaml` と `snapshots/eval_*.png`
+    `--model` の評価は、初期姿勢がモデルの学習データ（checkpoint の statistics.json）の範囲の外なら始めずに止まる。
+    `--ignore-start-pose` を自分で付けて進めない。食い違いをユーザに伝え、学習のときの初期姿勢を聞く（docs/troubleshooting.md#start-pose）
 
 ## ユーザへの確認の仕方
 

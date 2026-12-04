@@ -53,19 +53,30 @@ one per object): wrist camera, left camera, right camera.</em></p>
 
 The one failure closed on a pear without lifting it (`missed_grasp`).
 
-## Use a model
+## Use a model {#use-a-model}
 
-Set up the project for the same robot (the example in `examples/`), download the model next to it, and evaluate:
+One command sets up a project for the same robot, with the starting pose the model was trained from, and downloads the
+model (about 12 GB) into it:
 
 ```bash
-hf download umegan/urdf2vla-crx3ia-gr00t-n1.7 --local-dir projects/crx3ia/training/hf_crx3ia
-mkdir -p projects/crx3ia/datasets/demos_gr00t
-cp projects/crx3ia/training/hf_crx3ia/urdf2vla_modality_crx3ia.py projects/crx3ia/datasets/demos_gr00t/
+bash examples/crx3ia/fetch_urdf.sh      # FANUC only: the URDF isn't bundled (the Franka one is)
+urdf2vla init projects/crx3ia --from-model umegan/urdf2vla-crx3ia-gr00t-n1.7
+```
+
+Then run the setup steps of the [tutorial](tutorial.md) — `inspect_robot` through `setup_teleoperation` (the JSON
+result lists them in `steps_before_evaluate`) — and evaluate:
+
+```bash
 urdf2vla evaluate_vla --project projects/crx3ia --model training/hf_crx3ia --episodes 20 --video
 ```
 
-`evaluate_vla` registers the model's embodiment from the modality config in `datasets/demos_gr00t/`, which is why the
-file is copied there. The model card on Hugging Face has the inputs, outputs and training details.
+`init --from-model` also copies the model's modality config to `datasets/demos_gr00t/`, where `evaluate_vla` registers
+the model's embodiment from. The model card on Hugging Face has the inputs, outputs and training details.
+
+!!! note "Start from the training pose"
+    A model only works from the starting pose it was trained from. The FANUC model scores 3/20 when the wrist starts
+    turned by 90°. `evaluate_vla` compares your starting pose with the joint ranges in the model's `statistics.json`
+    and stops before evaluating if a joint is outside them ([Troubleshooting](troubleshooting.md#start-pose)).
 
 To train it again, or to train your own variant, download the dataset into the project and run `train_vla`:
 

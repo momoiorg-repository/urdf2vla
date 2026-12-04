@@ -204,6 +204,10 @@ projects/<name>/
   候補を同点とし、関節の余裕の平均が大きい方を選ぶ（`pick_candidate`、ホストで試験する）。CRX-3iA は -0.3208 になる（xArm の
   グリッパでも同じ向き: J6 = -J1）。UR5・Dual Scorpion・OpenArm の推奨姿勢は変わらない（2026-12-04 に RTX 5080 で前後を比べた）。`build/import_report.yaml` の
   `suggested_default_pose.arms.<arm>.candidates` に、手首の向きごとの最良の候補と点数が残る。
+- 学習済みモデルは、学習したときの初期姿勢から始めないと動かない。`evaluate_vla --model` は、初期姿勢
+  （`generated/robot_config.yaml` の `default_pose`）が checkpoint の `statistics.json` の state の範囲（+0.05 rad）の外なら、
+  サーバも Isaac Sim も起動せずに止まる（`--ignore-start-pose` で警告にする）。公開モデルは `init --from-model` が例と
+  学習の初期姿勢からプロジェクトを作る（`src/urdf2vla/models.py`）。
 - 四元数は Isaac Lab 3.0 と同じ `(x, y, z, w)`。設定のキーは `rot_xyzw`（2.x 時代の `rot_wxyz` を書くと変換して警告する）。
   記録データ（HDF5）は `urdf2vla_format: 2`。2.x 版で記録したデータ（format 1）は変換を拒否する（記録し直す）。
 - URDF の mimic（グリッパの従動関節）: Isaac Lab 3.0 の URDF importer は mimic を `NewtonMimicAPI` の拘束として書く。
@@ -350,9 +354,6 @@ python -m urdf2vla.sim.gripper_probe Isaac/Robots/Robotiq/Hand-E/Robotiq_Hand_E_
 ```bash
 pytest            # ホスト側（URDF 解析・設定生成・質問の出方）。Franka / CRX-3iA / 合成双腕
 ```
-
-GitHub Actions（`.github/workflows/tests.yml`）が pull request と main への push で、Python 3.10 と 3.12 で実行する。
-FANUC の公開の URDF を `examples/crx3ia/fetch_urdf.sh` で取得するので、CRX の例の試験も走る（GPU・Isaac Sim・Docker は不要）。
 
 GitHub Actions（`.github/workflows/tests.yml`）が pull request と main への push で、Python 3.10 と 3.12 で実行する。
 FANUC の公開の URDF を `examples/crx3ia/fetch_urdf.sh` で取得するので、CRX の例の試験も走る（GPU・Isaac Sim・Docker は不要）。
