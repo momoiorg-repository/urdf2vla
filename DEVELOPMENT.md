@@ -344,6 +344,9 @@ python -m urdf2vla.sim.gripper_probe Isaac/Robots/Robotiq/Hand-E/Robotiq_Hand_E_
 pytest            # ホスト側（URDF 解析・設定生成・質問の出方）。Franka / CRX-3iA / 合成双腕
 ```
 
+GitHub Actions（`.github/workflows/tests.yml`）が pull request と main への push で、Python 3.10 と 3.12 で実行する。
+FANUC の公開の URDF を `examples/crx3ia/fetch_urdf.sh` で取得するので、CRX の例の試験も走る（GPU・Isaac Sim・Docker は不要）。
+
 ## 検証状況（単腕は 2026-11-05、双腕は 2026-11-12。RTX 5080, Isaac Lab 3.0.0 / Isaac Sim 6.2.0 / Isaac Lab Arena b9e37c5）
 
 単腕のカメラは既定の DROID 配置（手先 + 左右の外部カメラ、各 256×256）。双腕は腕ごとの手先 + 左右の外部の 4 台。
