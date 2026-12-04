@@ -50,6 +50,13 @@ def _server_args(project: Project, opts: dict, gr) -> list[str] | str:
     return pre + ["--model-path", gr.to_runtime(path)]
 
 
+def _start_pose_problem(project: Project, opts: dict) -> str | None:
+    """--model で評価するときだけ確かめる（--replay は記録の関節から始める。--droid は DROID の embodiment で範囲が別）。"""
+    if not opts.get("model") or opts.get("replay") or opts.get("droid"):
+        return None
+    return _start_pose_mismatch(project, opts["model"])
+
+
 def _start_pose_mismatch(project: Project, model: str) -> str | None:
     """評価の初期姿勢（generated/robot_config.yaml）が、checkpoint の学習データの state の範囲の外なら、その説明。"""
     from urdf2vla.gr00t.start_pose import check_start_pose, load_statistics, mismatch_message
@@ -99,13 +106,12 @@ def evaluate_vla(project: Project, opts: dict, result: SkillResult, log) -> None
     if isinstance(sargs, str):
         result.fail(sargs)
         return
-    if opts.get("model") and not opts.get("droid"):
-        mismatch = _start_pose_mismatch(project, opts["model"])
-        if mismatch and opts.get("ignore_start_pose"):
-            result.warnings.append(mismatch)
-        elif mismatch:
-            result.fail(mismatch)
-            return
+    mismatch = _start_pose_problem(project, opts)
+    if mismatch and opts.get("ignore_start_pose"):
+        result.warnings.append(mismatch)
+    elif mismatch:
+        result.fail(mismatch)
+        return
     from urdf2vla.gr00t.droid import DROID_TAG
 
     port = free_port(int(opts["port"]))

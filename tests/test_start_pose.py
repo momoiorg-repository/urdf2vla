@@ -9,7 +9,7 @@ import yaml
 
 from urdf2vla.gr00t.start_pose import check_start_pose, load_statistics
 from urdf2vla.project import Project
-from urdf2vla.skills.evaluate import _start_pose_mismatch
+from urdf2vla.skills.evaluate import _start_pose_mismatch, _start_pose_problem
 
 # 公開の FANUC CRX-3iA のモデル（umegan/urdf2vla-crx3ia-gr00t-n1.7）の statistics.json の state の範囲
 CRX_STATS = {
@@ -79,6 +79,14 @@ def test_evaluate_stops_on_mismatch(tmp_path):
 def test_evaluate_passes_matching_pose(tmp_path):
     project, model = _project(tmp_path, TRAINED, CRX_STATS)
     assert _start_pose_mismatch(project, model) is None
+
+
+def test_only_model_evaluation_is_checked(tmp_path):
+    project, model = _project(tmp_path, ROTATED, CRX_STATS)
+    assert _start_pose_problem(project, {"model": model}) is not None
+    assert _start_pose_problem(project, {"model": model, "replay": True}) is None  # 記録の関節から始める
+    assert _start_pose_problem(project, {"model": model, "droid": True}) is None  # DROID の embodiment
+    assert _start_pose_problem(project, {"replay": True}) is None
 
 
 def test_checkpoint_without_statistics_is_not_blocked(tmp_path):
