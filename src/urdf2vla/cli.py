@@ -156,7 +156,19 @@ def cmd_status(args) -> int:
             continue
         s = state.get(name, {})
         rows.append({"skill": name, "phase": SKILLS[name].phase, "status": s.get("status", "pending"), "finished_at": s.get("finished_at")})
-    print(json.dumps({"project": str(project.root), "steps": rows, "next": next_skills(project)}, ensure_ascii=False, indent=2))
+    out = {"project": str(project.root), "steps": rows, "next": next_skills(project)}
+    # 止まっている工程: 失敗は diagnose で原因を、質問待ちは answer で回答を（どちらも、その工程からやり直す）
+    attention = []
+    for r in rows:
+        if r["status"] == "error":
+            attention.append({"skill": r["skill"], "status": "error", "log": state[r["skill"]].get("log"),
+                              "do": f"urdf2vla diagnose --project {project.root} --skill {r['skill']}"})
+        elif r["status"] == "needs_input":
+            attention.append({"skill": r["skill"], "status": "needs_input",
+                              "do": f"logs/latest_{r['skill']}.json の questions に `urdf2vla answer --project {project.root} key=value` で答え、{r['skill']} をやり直す"})
+    if attention:
+        out["attention"] = attention
+    print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -211,7 +223,17 @@ def cmd_diagnose(args) -> int:
         log_tail = tail(project.root / last.log, 200)
         text += "\n" + log_tail
     findings = diagnose_text(text)
-    result.data = {"skill": target, "errors": last.errors, "findings": findings, "log_tail": log_tail[-3000:]}
+    from urdf2vla.diagnosis import build_diagnosis
+
+    phase = SKILLS[target].phase if target in SKILLS else None
+    try:
+        diagnosis = build_diagnosis(project, target, last, log_tail, phase, findings)
+    except Exception as e:  # noqa: BLE001 - 構造化の解析が壊れても、従来の findings と log_tail は返す
+        diagnosis = {"failure_kind": f"{target}.unknown", "stage": {"skill": target, "phase": phase, "failed_checks": []},
+                     "observed": [], "candidates": [], "unknown": [f"構造化した診断を作れませんでした（{type(e).__name__}: {e}）。findings と log_tail を見てください。"],
+                     "next_safe_action": {"action": "直さずに確かめる: エラー文とログの末尾をユーザに見せる。", "rerun_from": target, "then_rerun": [],
+                                          "safe_to_rerun_when": "原因が分かるまで、同じ工程をそのまま繰り返さない。", "side_effects": ""}}
+    result.data = {"skill": target, "errors": last.errors, "findings": findings, "log_tail": log_tail[-3000:], "diagnosis": diagnosis}
     return _emit(result)
 
 
