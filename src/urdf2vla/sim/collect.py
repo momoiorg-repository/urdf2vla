@@ -301,7 +301,7 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
         if frozen > FROZEN_TOLERANCE:
             result.fail(
                 f"カメラ画像が更新されていない step が {frozen} 回ありました（腕は動いていた）。"
-                "このまま学習すると画像を使えないモデルになります。overrides.task.render_fix: true を試してください。"
+                "このまま学習すると画像を使えないモデルになります。原因の候補（描画の更新・カメラの取り付け先）を `urdf2vla diagnose` で確かめてください。"
             )
             break
         jump = max((_first_frame_jump(buf.data.get(f"obs/images/{n}", [])) for n in cams), default=0.0)

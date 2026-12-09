@@ -179,7 +179,11 @@ def configure_task(project: Project, opts: dict, result: SkillResult, log) -> No
             f"グリッパの開き（{opening * 100:.1f} cm）に入らない物体を除きました: {', '.join(dropped)}。"
         )
     if not objs:
-        result.fail(f"グリッパの開き（{(opening or 0) * 100:.1f} cm）に入る物体がありません。task.objects に小さい物体（例: cube, lime）を選んでください。")
+        # 開き幅は URDF（指の可動範囲）からの見積もり。URDF が実物と違うのか、物体が大きいのかは、ここでは決められない（V2.1）
+        result.fail(
+            f"グリッパの開き（{(opening or 0) * 100:.1f} cm）に入る物体がありません。開き幅は URDF の指の可動範囲から求めた値です。"
+            "`urdf2vla diagnose` で、この開き幅がグリッパの仕様と合っているかの確かめ方を見てください。"
+        )
         return
     box = None
     if container not in (None, "disc"):
@@ -261,7 +265,7 @@ def configure_task(project: Project, opts: dict, result: SkillResult, log) -> No
         result.warnings.append(
             "手先を真下に向けて届かない点が作業域に残っています: "
             + ", ".join(f"({p[0]:.2f}, {p[1]:.2f}, {p[2]:.2f})" for p in unreachable)
-            + "。overrides.task で台・置き場所を動かすか、短いグリッパを選んでください。"
+            + "。この点に置いた物体・置き場所では、スクリプトの把持が失敗します（`urdf2vla view` で台と腕の位置を確かめられます）。"
         )
     task = TaskConfig(
         table=TableConfig(center=[round(wx, 3), round(cy, 3)], size=[round(size_x, 3), round(size_y, 3), 0.05], top_z=round(top_z, 3)),

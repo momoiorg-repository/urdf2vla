@@ -74,6 +74,8 @@ def _check_shape(d: dict) -> None:
     assert d["status"] in ("identified", "needs_check", "unknown")
     if d["recommended_fix"] is None:
         assert d["status"] != "identified"
+    # 直し方は事実が支持する候補だけ（未確認の候補の直し方を、確かめる前に読ませない）
+    assert all(c["fix"] == "" for c in d["candidates"] if c["support"] != "supported")
     # 推奨する修正は、支持された候補の修正だけ
     if d["recommended_fix"]:
         top = next(c for c in d["candidates"] if c["id"] == d["recommended_fix"]["candidate"])
@@ -267,3 +269,18 @@ def test_status_and_skills_warn_about_stale_generated(tmp_path):
     out = subprocess.run([sys.executable, "-c", "import sys; from urdf2vla.cli import main; sys.exit(main())", "status", "--project", str(tmp_path)],
                          capture_output=True, text=True, check=False)
     assert json.loads(out.stdout)["stale"] == stale_warnings(p)
+
+
+def test_collect_frozen_camera_uses_launch_evidence(tmp_path):
+    _write(tmp_path, "project.yaml", {"name": "t", "robot": {"urdf": "robot.urdf"}})
+    _write(tmp_path, "generated/task.yaml", {"render_fix": False, "objects": []})
+    _write(tmp_path, "build/launch_report.yaml", {"checks": [{"name": "camera_alive:wrist", "ok": True}, {"name": "camera_alive:left", "ok": True}]})
+    _write(tmp_path, "build/collect_report.yaml", {"saved": 2, "episodes": [], "checks": [{"name": "camera_frames_updated", "ok": False, "detail": {"frozen_frames": 40}}]})
+    err = "カメラ画像が更新されていない step が 40 回ありました（腕は動いていた）。このまま学習すると画像を使えないモデルになります。"
+    _write(tmp_path, "logs/latest_collect_dataset.json", SkillResult(skill="collect_dataset", status="error", errors=[err]).model_dump_json())
+    d = _diag(Project(tmp_path), "collect_dataset")
+    assert d["failure_kind"] == "collect_dataset.camera_frozen"
+    assert _by_id(d, "render_not_updated")["support"] == "supported"
+    assert _by_id(d, "camera_source")["support"] == "not_supported"
+    assert d["recommended_fix"]["rerun_from"] == "configure_task"
+    _check_shape(d)

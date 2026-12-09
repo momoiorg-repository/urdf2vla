@@ -330,7 +330,7 @@ def analyze_grasp(ctx: Ctx, facts: Facts, checks: list[dict], report_name: str) 
     if budget:
         f_b = facts.add("物体を指の力で持ち上げるのに要る摩擦係数 μ = m·g / (指の数 × 指の力)（物体ごと）", budget,
                         "computed: generated/task.yaml の objects[].mass、generated/robot_config.yaml の actuators[].effort_limit（無ければ URDF の effort）", "computed")
-        heavy = {k: v for k, v in budget.items() if v["mu_required"] > MU_REALISTIC}
+        heavy = {k: v for k, v in budget.items() if v["mu_required"] is not None and v["mu_required"] > MU_REALISTIC}
         mass_user = [fid for k, fid in us.items() if ".mass" in k]
         eff_user = [fid for k, fid in us.items() if "effort" in k]
         cause = "物体が指の力に対して重すぎる（持ち上げるのに要る摩擦係数が 1 を超える）。"
@@ -370,6 +370,24 @@ def analyze_camera(ctx: Ctx, facts: Facts, checks: list[dict], report_name: str)
     rf = task.get("render_fix")
     f_rf = facts.add("render_fix（設定）", rf, "generated/task.yaml: render_fix")
     cands = []
+    collect_frozen = [c for c in checks if c["name"] == "camera_frames_updated"]
+    if collect_frozen:
+        # collect の記録中に画像が止まった。launch_sim の検査（カメラごとに画像が変わるか）に通っていれば、カメラ自体は画像を作れている
+        fz = facts.add("記録中に画像が更新されなかった step の数", collect_frozen[0].get("detail"), f"build/{report_name}: checks[camera_frames_updated]")
+        launch_cams = [c for c in (ctx.report("launch_report.yaml").get("checks") or []) if c.get("name", "").startswith("camera_alive")]
+        f_l = facts.add("launch_sim の検査 camera_alive の結果（カメラごと）", {c["name"]: c.get("ok") for c in launch_cams},
+                        "build/launch_report.yaml: checks[camera_alive:*]") if launch_cams else None
+        cams_ok = bool(launch_cams) and all(c.get("ok") for c in launch_cams)
+        if rf is False:
+            cands.append(_cand("render_not_updated", "RTX カメラが env.step 内の描画で更新されていない（環境によって起きる）。",
+                               "supported" if cams_ok else "unknown", [fz, f_rf] + ([f_l] if cams_ok else []), [],
+                               how_to_check="launch_sim の camera_alive に通っていたか（カメラは画像を作れるか）を見る。",
+                               fix="overrides.task.render_fix: true にして configure_task から再実行する（制御周期が変わることをユーザに伝える）。",
+                               rerun_from="configure_task"))
+        cands.append(_cand("camera_source", "カメラの画像を作る部分（取付・prim・画像の取り出し）が止まっている。",
+                           "not_supported" if cams_ok else "unknown", [fz], [f_l] if cams_ok else [],
+                           how_to_check="launch_sim のスナップショット（snapshots/）で各カメラの画像が変わるかを見る。", fix="", rerun_from="configure_camera"))
+        return cands
     if rf is False:
         cands.append(_cand("render_not_updated", "RTX カメラが env.step 内の描画で更新されていない（環境によって起きる）。",
                            "supported" if not alive_ok else "unknown", fids + [f_rf], [f_ok] if alive_ok else [],
@@ -462,16 +480,19 @@ def analyze_ik_direction(ctx: Ctx, facts: Facts, checks: list[dict]) -> list[dic
     if short:
         res = _reach_along(ctx, [c for c in checks if c["name"] in short])
         if res is not None:
-            f_r = facts.add(f"指令した移動の先に手先を真下に向けたまま届くか、作業の構え（ホストの IK の解）での腕の伸び具合（{STRAIGHT} 以上でほぼ伸び切り）", res,
-                            "computed: urdf2vla.urdf.reach.ReachChecker（generated/robot_config.yaml、task.yaml の home_tcp から指令の向きへ移動した点）",
-                            "computed")
-            straight = [r["arm_extension_at_start"] for r in res.values() if r.get("arm_extension_at_start") is not None]
-            if any(not r["reachable"] for r in res.values()) or any(v >= STRAIGHT for v in straight):
+            f_r = facts.add("初期姿勢の手先の位置から、指令した移動の先に手先を真下に向けたまま届くか（ホストの IK）", res,
+                            "computed: URDF の順運動学（generated/robot_config.yaml の default_pose）と urdf2vla.urdf.reach.ReachChecker", "computed")
+            judged = [r for r in res.values() if r["start_reachable"]]  # 初期姿勢の手先そのものが真下向きで解けないなら、この方法では判断しない
+            if any(not r["reachable"] for r in judged):
                 reach_sup, reach_by = "supported", [f_kind, f_r] + pose_user + ([f_label] if f_label else [])
+            elif judged:
+                # 届く解があっても、特異姿勢の近くではシミュレータの微分 IK が動き切れないことがある。否定はしない（D の E2-cobotta_2f85）
+                reach_sup, reach_against = "unknown", [f_r]
+                ctx.unknown.append("ホストの IK では指令の先に届くが、シミュレータの IK が動き切れない理由（関節の可動範囲・特異姿勢・IK の設定）は、"
+                                   "記録からは区別できない。")
             else:
                 reach_by = [f_kind]
-                ctx.unknown.append("ホストの数値 IK では指令の先に届くが、シミュレータの IK が動き切れない理由（届く範囲の端・関節の可動範囲・特異姿勢）は、"
-                                   "記録からは区別できない。")
+                ctx.unknown.append("初期姿勢の手先が真下を向いていないため、ホストの IK（手先を真下に向ける）では届く範囲を判断できない。")
         else:
             reach_by = [f_kind]
         reach_by += [w for w in warn if w not in reach_by]
@@ -484,21 +505,23 @@ def analyze_ik_direction(ctx: Ctx, facts: Facts, checks: list[dict]) -> list[dic
                        how_to_check="`urdf2vla view` で作業の構えの姿勢と台の位置を見る。初期姿勢がどこから来たか（提案・ユーザーの回答）を見る。",
                        fix=fix_reach, rerun_from="configure_robot" if pose_user else "configure_task", ask_user=bool(pose_user)))
     if short and reach_sup != "supported":
-        cands.append(_cand("joint_limit_or_singularity", "指令の向きに動くと関節の可動範囲の端・特異姿勢に近づく。", "unknown", [f_kind] + warn, [],
+        cands.append(_cand("joint_limit_or_singularity", "指令の向きに動くと関節の可動範囲の端・特異姿勢に近づく。", "unknown", [f_kind], [],
                            how_to_check="import_robot の報告の初期姿勢と各関節の可動範囲を比べる。", fix="",
                            rerun_from="configure_robot", ask_user=True))
     return cands
 
 
 def _reach_along(ctx: Ctx, checks: list[dict]) -> dict | None:
+    """teleop の検査は、初期姿勢（env.reset の姿勢 = robot_config の default_pose）の手先から軸ごとに動かす（sim/teleop_check.py）。
+    その手先の位置（URDF の順運動学）から指令の先へ、手先を真下に向けたまま届くかをホストの IK で調べる。"""
     try:
         from urdf2vla.schema.robot import RobotConfig
-        from urdf2vla.urdf.reach import ReachChecker
+        from urdf2vla.urdf.reach import DOWN, ReachChecker
     except Exception:  # noqa: BLE001
         return None
-    rc, task = ctx.robot_config(), ctx.task()
+    rc = ctx.robot_config()
     model = ctx.urdf_model()
-    if not rc or not task or model is None:
+    if not rc or model is None:
         return None
     try:
         cfg = RobotConfig.model_validate(rc)
@@ -512,47 +535,24 @@ def _reach_along(ctx: Ctx, checks: list[dict]) -> dict | None:
             continue
         arm_name, axis = parts[1], parts[2]
         arm = next((a for a in cfg.arms if a.name == arm_name), None)
-        home = (task.get("home_tcp") or {}).get(arm_name)
         cmd = (c.get("detail") or {}).get("commanded_m")
-        if arm is None or home is None or not cmd:
+        if arm is None or not cmd:
             continue
-        k = "xyz".index(axis[1])
-        target = list(home)
-        target[k] += cmd if axis[0] == "+" else -cmd
         rcheck = ReachChecker(model, cfg, arm)
-        start_ok = bool(_reachable(rcheck, home))
-        # 検査は作業の構え（home_tcp）へ手先を動かしてから軸ごとに動かす。その姿勢をホストの IK（初期姿勢から解き始める）で求める
-        q_home = list(rcheck._last) if start_ok and rcheck._last else None
-        out[c["name"]] = {"from": [round(v, 4) for v in home], "to": [round(v, 4) for v in target],
-                          "start_reachable": start_ok, "reachable": bool(_reachable(rcheck, target)),
-                          "arm_extension_at_start": _straightness(model, cfg.root_link, arm.joints, q_home) if q_home else None}
+        q0 = [float((cfg.default_pose or {}).get(j, 0.0)) for j in arm.joints]
+        p0, a0 = rcheck._fk(q0)
+        tilt = math.degrees(math.acos(max(-1.0, min(1.0, sum(x * y for x, y in zip(a0, DOWN))))))
+        k = "xyz".index(axis[1])
+        target = list(p0)
+        target[k] += cmd if axis[0] == "+" else -cmd
+        out[c["name"]] = {"from_tcp_at_default_pose": [round(v, 4) for v in p0], "to": [round(v, 4) for v in target],
+                          "hand_tilt_from_down_deg": round(tilt, 1),
+                          "start_reachable": bool(_reachable(rcheck, p0)), "reachable": bool(_reachable(rcheck, target))}
     return out or None
 
 
 def _reachable(rcheck, p) -> bool:
     return bool(rcheck.reachable(tuple(p)))
-
-
-STRAIGHT = 0.95  # 肩から手首までの距離が、肘を動かしたときの最大の 95% 以上なら腕はほぼ伸び切っている（特異姿勢に近い）
-
-
-def _straightness(model, root: str, joints: list[str], q: list[float]) -> float | None:
-    """腕の伸び具合: 肩（2 番目の関節）から手首（最後から 3 番目の関節）までの距離 / 肘（3 番目の関節）を可動範囲で動かしたときの最大。
-    1 で伸び切り。肩・手首の位置は関節の原点（URDF の child link の原点）。"""
-    from urdf2vla.urdf import analysis as A
-
-    if len(joints) < 5:
-        return None
-    qd = dict(zip(joints, q))
-    sh, wr, el = model.joints[joints[1]].child, model.joints[joints[-3]].child, model.joints[joints[2]]
-
-    def dist(qq: dict) -> float:
-        return math.dist(A.relative_transform(model, root, sh, qq).pos, A.relative_transform(model, root, wr, qq).pos)
-
-    lo = el.lower if el.lower is not None else -math.pi
-    hi = el.upper if el.upper is not None else math.pi
-    best = max(dist({**qd, el.name: lo + (hi - lo) * k / 360}) for k in range(361))
-    return round(dist(qd) / best, 4) if best > 1e-6 else None
 
 
 def analyze_first_frame(ctx: Ctx, facts: Facts, checks: list[dict]) -> list[dict]:
@@ -750,7 +750,8 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
         lims = rc.get("joint_limits") or {}
         f_lim = facts.add("URDF のグリッパの関節の可動範囲", {j: lims.get(j) for j in g.get("joints") or []},
                           "generated/robot_config.yaml: joint_limits（URDF の limit）") if g.get("joints") else None
-        us = user_settings(ctx, facts, ("overrides.task.objects", "robot.gripper", "overrides.robot.grippers"))
+        us = user_settings(ctx, facts, ("overrides.task.objects", "robot.gripper", "overrides.robot.grippers"),
+                           answer_prefixes=("grippers.", "robot.gripper", "task.objects"))
         sup_task = "not_supported" if sup2 == "not_supported" else "unknown"
         c2 = _cand("objects_too_wide", "選んだ物体が、このグリッパの実物の開き幅より大きい（タスクの選び方）。", sup_task,
                    by2 if sup2 == "supported" else [], ag2,
@@ -944,7 +945,9 @@ def build_diagnosis(project: Project, skill: str, last: SkillResult, log_tail: s
     report = ctx.report(report_name) if report_name else {}
     failed = failed_checks(report) if (report and last.status == "error") else []
     # 報告が前の実行のもの（このエラーが検査の失敗でない）ことがあるので、エラー文に名前が出る検査だけを使う
-    failed = [c for c in failed if any(c["name"] in e for e in last.errors)] or (failed if not last.errors else [])
+    # 検査の名前を書かないエラー文（collect の画像の停止）は、文の言葉で結ぶ
+    phrases = {"camera_frames_updated": "カメラ画像が更新されていない"}
+    failed = [c for c in failed if any(c["name"] in e or (phrases.get(c["name"]) or "\0") in e for e in last.errors)] or (failed if not last.errors else [])
     candidates: list[dict] = []
     kinds: list[str] = []
     by_kind = {}
@@ -953,9 +956,9 @@ def build_diagnosis(project: Project, skill: str, last: SkillResult, log_tail: s
     if "grasp_hold" in by_kind or "grasp_opening" in by_kind:
         kinds.append(f"{skill}.grasp")
         candidates += analyze_grasp(ctx, facts, by_kind.get("grasp_hold", []) + by_kind.get("grasp_opening", []), report_name)
-    if "camera_alive" in by_kind:
+    if "camera_alive" in by_kind or "camera_frames_updated" in by_kind:
         kinds.append(f"{skill}.camera_frozen")
-        candidates += analyze_camera(ctx, facts, by_kind["camera_alive"], report_name)
+        candidates += analyze_camera(ctx, facts, by_kind.get("camera_alive", []) + by_kind.get("camera_frames_updated", []), report_name)
     if "joint_limits_hold" in by_kind:
         kinds.append(f"{skill}.gripper_limits")
         candidates += analyze_joint_limits(ctx, facts, by_kind["joint_limits_hold"], report_name)
@@ -965,7 +968,8 @@ def build_diagnosis(project: Project, skill: str, last: SkillResult, log_tail: s
     if "first_frame_fresh" in by_kind:
         kinds.append(f"{skill}.first_frame_stale")
         candidates += analyze_first_frame(ctx, facts, by_kind["first_frame_fresh"])
-    rest = [c for k, v in by_kind.items() if k not in ("grasp_hold", "grasp_opening", "camera_alive", "joint_limits_hold", "ik_direction", "first_frame_fresh") for c in v]
+    rest = [c for k, v in by_kind.items() if k not in ("grasp_hold", "grasp_opening", "camera_alive", "camera_frames_updated", "joint_limits_hold", "ik_direction",
+                                                        "first_frame_fresh") for c in v]
     if rest:
         kinds.append(f"{skill}.check_failed")
         candidates += analyze_generic_checks(ctx, facts, rest, report_name)
@@ -982,9 +986,20 @@ def build_diagnosis(project: Project, skill: str, last: SkillResult, log_tail: s
         f_dr = facts.add("project.yaml の overrides のうち、生成された設定に入っていない値（設定の後に作り直していない）", drift,
                          "computed: project.yaml の overrides と generated/*.yaml の同じ場所の比較", "computed")
         gens = sorted({REGENERATED_BY[d["file"]] for d in drift if d["file"] in REGENERATED_BY}, key=lambda k: _pipeline_index(k))
+        from urdf2vla.project import file_hash
+
+        now = file_hash(project.root / "project.yaml", project.root / "answers.yaml")
+        at_fail = (project.state().get(skill) or {}).get("inputs_hash")
+        f_h = facts.add("失敗した実行のときの project.yaml・answers.yaml と、今のものが同じか", at_fail == now if at_fail else None,
+                        f"computed: state.json の {skill}.inputs_hash と、今のファイルの hash の比較", "computed")
+        if at_fail and at_fail != now:
+            cause = ("失敗の後に project.yaml・answers.yaml が変わったが、その設定を使う工程（" + "・".join(gens) + "）をまだ再実行していない"
+                     "（変えた値は生成物に入っていない。その変更で直るかは、作り直してから確かめる）。")
+        else:
+            cause = "project.yaml の設定を変えた後に、その設定を使う工程（" + "・".join(gens) + "）を再実行していない（失敗した実行は古い生成物を使っていた）。"
         candidates.insert(0, _cand(
-            "generated_config_stale", "project.yaml の設定を変えた後に、その設定を使う工程（" + "・".join(gens) + "）を再実行していない（生成された設定が古い）。",
-            "supported", [f_dr], [],
+            "generated_config_stale", cause,
+            "supported", [f_dr, f_h], [],
             how_to_check="表の値を、project.yaml と generated/*.yaml で見比べる。",
             fix=f"設定は変えずに {gens[0]} から再実行する（生成された設定を作り直す）。" if gens else "設定は変えずに、生成された設定を作り直す工程から再実行する。",
             rerun_from=gens[0] if gens else ctx.skill))
@@ -1043,8 +1058,12 @@ def artifacts_effect(ctx: Ctx, rerun: str, later: list[str]) -> dict:
     regen = [f for s in steps for f in REGENERATES.get(s, [])]
     datasets = sorted(p.name for p in (ctx.project.root / "datasets").glob("*.hdf5")) if (ctx.project.root / "datasets").is_dir() else []
     if datasets and _pipeline_index(rerun) < _pipeline_index("collect_dataset"):
+        # collect_dataset が追記の前に比べるのは task・cameras・vla_interface・fps・render_fix・robot_name（sim/preflight.py の dataset_attrs）。
+        # ロボットの設定（configure_robot・import_robot の生成物）の違いは比べない
+        detected = rerun in ("configure_task", "configure_camera", "configure_vla_interface")
         data = (f"記録済みのデータ（{', '.join(datasets)}）は直す前の設定で記録したもの。直した後は別の --dataset 名で記録し直し、混ぜない"
-                "（同じ名前で記録すると collect_dataset が設定の違いを見つけて止まる）。")
+                + ("（同じ名前で記録すると collect_dataset が設定の違いを見つけて止まる）。" if detected else
+                   "（この工程の設定の違いは collect_dataset の追記の検査では見つからないので、同じ名前で記録すると混ざる）。"))
     elif datasets and rerun == "collect_dataset":
         data = f"記録済みのデータ（{', '.join(datasets)}）は原因を直す前のもの。同じ --dataset 名で記録すると追記になるので、別の名前で記録する。"
     else:
@@ -1057,6 +1076,11 @@ def assemble(ctx: Ctx, skill: str, phase, failed: list[dict], kinds: list[str], 
     推奨する修正は、区別する根拠で支持された候補が 1 つだけで、修正が書かれているときだけ出す。それ以外は確かめ方を先に出す。"""
     from urdf2vla.registry import PIPELINE
 
+    # 直し方は、事実が支持する候補だけに書く（未確認・否定された候補の直し方は、確かめる前に読まれて実行されやすい。V2 の H02・H06 の誤り）。
+    # 未確認の候補は確かめ方（how_to_check）だけを出し、確かめた結果で支持が変われば、もう一度 diagnose が直し方を出す
+    for c in candidates:
+        if c["support"] != "supported":
+            c["fix"] = ""
     supported = [c for c in candidates if c["support"] == "supported"]
     stale = next((c for c in supported if c["id"] == "generated_config_stale"), None)
     others = [c for c in supported if c is not stale]
@@ -1079,7 +1103,7 @@ def assemble(ctx: Ctx, skill: str, phase, failed: list[dict], kinds: list[str], 
         safe_when = "候補「" + top["cause"] + "」を確かめ方（how_to_check）で確かめた後。確かめずに同じ工程を繰り返さない。"
     else:
         recommended = None
-        action = "直さずに確かめる: checks を上から順に行い、結果をユーザに見せる。根拠の無い設定の変更（solver の反復回数など）はしない。"
+        action = "直さずに確かめる: checks を上から順に行い、結果をユーザに見せる。根拠の無い設定の変更はしない。"
         safe_when = "原因が分かるまで、同じ工程をそのまま繰り返さない（結果は変わらない）。"
     return {
         "failure_kind": " + ".join(kinds) if kinds else f"{skill}.unknown",

@@ -140,7 +140,7 @@ def inputs_changed(project, upto: str | None = None) -> list[dict]:
     return out
 
 
-def user_settings(ctx, facts, prefixes: tuple[str, ...], leaves: tuple[str, ...] = ()) -> dict[str, str]:
+def user_settings(ctx, facts, prefixes: tuple[str, ...], leaves: tuple[str, ...] = (), answer_prefixes: tuple[str, ...] | None = None) -> dict[str, str]:
     """ユーザーが設定した値（project.yaml の overrides・robot と answers.yaml）のうち、prefixes で始まる場所を事実にする。
     leaves を渡すと、最後の名前がその中にある場所だけ（例: 物体の mass）。{場所: 事実の ID} を返す。"""
     out = {}
@@ -170,8 +170,10 @@ def user_settings(ctx, facts, prefixes: tuple[str, ...], leaves: tuple[str, ...]
             walk({k: v for k, v in (pj.get("robot") or {}).items() if k not in ("urdf", "package_paths")}, "robot")
         else:
             walk(pj.get("overrides") or {}, "overrides")
+    # 回答のキーは project.yaml の場所と名前の付け方が違う（grippers.0.max_opening など）。answer_prefixes が無ければ prefixes から overrides. を除いたもの
+    aps = answer_prefixes if answer_prefixes is not None else tuple(p.split("overrides.")[-1] for p in prefixes)
     for k in sorted(ans):
-        if any(k.startswith(p.split("overrides.")[-1]) for p in prefixes):
+        if any(k.startswith(p) for p in aps):
             out[f"answers:{k}"] = facts.add(f"回答 {k}", ans[k], f"answers.yaml: {k}")
     return out
 
@@ -214,7 +216,7 @@ def grip_budget(objects: list[dict], gripper: dict, actuators: list[dict], model
             continue  # アセットの物体の質量はアセットが決める（設定に無い）
         w = float(m) * G
         out[o.get("key", "?")] = {"mass_kg": float(m), "weight_n": round(w, 3), "finger_force_n": f, "fingers": n,
-                                  "mu_required": round(w / (n * f), 3) if f > 0 else math.inf}
+                                  "mu_required": round(w / (n * f), 3) if f > 0 else None}  # 力の上限が 0 なら求めない（JSON に inf を書かない）
     return out or None
 
 
