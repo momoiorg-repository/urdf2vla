@@ -115,6 +115,11 @@ class Ctx:
         return self.project.config()
 
     def urdf_model(self):
+        if not hasattr(self, "_model"):
+            self._model = self._load_urdf()
+        return self._model
+
+    def _load_urdf(self):
         from urdf2vla.urdf.parser import parse_urdf
 
         # プロジェクトの中の正規化した URDF を先に（失敗したときと同じもの）。無ければ robot_config の asset.host_path
@@ -131,7 +136,7 @@ class Ctx:
             return None
 
 
-def vla_dims(ctx: "Ctx") -> tuple[int | None, int | None]:
+def vla_dims(ctx: Ctx) -> tuple[int | None, int | None]:
     """generated/vla_interface.yaml の状態・行動の次元（schema の VlaInterface で計算）。読めなければ (None, None) と unknown。
     V2 は state.names を読んでいたが、ファイルの形は state.groups で、次元を常に 0 と出していた。"""
     raw = ctx.yaml("generated/vla_interface.yaml")
@@ -296,11 +301,51 @@ def analyze_grasp(ctx: Ctx, facts: Facts, checks: list[dict], report_name: str) 
                            how_to_check="project.yaml の overrides.robot.asset.solver_position_iterations を見る。",
                            fix=f"overrides.robot.asset.solver_position_iterations を既定（{default_it}）以上に戻す。", rerun_from="import_robot")
         else:
-            solver = _cand("solver_iterations_low", "物理の接触を解く反復回数が足りず、指が物体にめり込む・滑る。", "unknown", [], [],
-                           how_to_check="他の候補が否定されたときに、反復回数を 2 倍にして launch_sim の結果が変わるかを見る。",
-                           fix=f"既定（{default_it}）のままなので、他の候補を確かめてから overrides.robot.asset.solver_position_iterations を 2 倍にする。",
-                           rerun_from="import_robot")
+            # 既定のままなら、反復回数を原因とする根拠は無い。修正としては出さず、他の候補をすべて否定した後の確かめ方だけを書く（V1・V2 は修正として勧めていた）
+            solver = _cand("solver_iterations_low", "物理の接触を解く反復回数が足りず、指が物体にめり込む・滑る（既定のままで、根拠は無い）。", "unknown", [], [f_it],
+                           how_to_check="他の候補がすべて否定されたときだけ、試しに反復回数を 2 倍にして launch_sim の結果が変わるかを見る（確かめた後は元に戻す）。",
+                           fix="", rerun_from="import_robot")
         cands.append(solver)
+    # (e) 指の衝突形状: URDF の指の link に <collision> が無いと、シミュレーションでは物体に触れない（形だけ見えて、すり抜ける）
+    model = ctx.urdf_model() if not simready else None
+    if model is not None:
+        from urdf2vla.diagnosis_evidence import finger_collision_counts, prior_warnings
+
+        counts = finger_collision_counts(model, g)
+        warn_ids = prior_warnings(ctx, facts, "grasp")
+        if counts:
+            f_col = facts.add("グリッパの関節の先の link ごとの衝突形状（<collision>）の数", counts, "computed: build/robot.urdf の grippers[].joints の先の link", "computed")
+            none = all(v == 0 for v in counts.values())
+            cands.insert(0, _cand(
+                "finger_collision_missing", "グリッパの指（関節の先の link）に衝突形状が無く、シミュレーションで指が物体に触れない（すり抜ける）。",
+                "supported" if none else "not_supported", [f_col] + warn_ids if none else [], [] if none else [f_col],
+                how_to_check="URDF の指の link に <collision> があるかを見る。`urdf2vla view` で衝突形状を表示して指に形があるかを見る。",
+                fix="URDF の指の link に衝突形状（<collision>、見た目のメッシュか箱）を足す。URDF の修正はユーザーが決める。",
+                rerun_from="inspect_robot", ask_user=True))
+    # (f) 物体の重さと指の力: 持ち上げるのに要る摩擦係数 μ = m·g / (指の数 × 指の力)。現実の上限（約 1）を超えるなら指の力では持てない
+    from urdf2vla.diagnosis_evidence import MU_REALISTIC, grip_budget, user_settings
+
+    us = user_settings(ctx, facts, ("overrides.task.objects", "robot.effort_limits", "overrides.robot.actuators"), leaves=("mass", "effort_limits", "effort_limit"))
+    budget = grip_budget(ctx.task().get("objects") or [], g, acts, model if model is not None else ctx.urdf_model()) if not simready else None
+    if budget:
+        f_b = facts.add("物体を指の力で持ち上げるのに要る摩擦係数 μ = m·g / (指の数 × 指の力)（物体ごと）", budget,
+                        "computed: generated/task.yaml の objects[].mass、generated/robot_config.yaml の actuators[].effort_limit（無ければ URDF の effort）", "computed")
+        heavy = {k: v for k, v in budget.items() if v["mu_required"] > MU_REALISTIC}
+        mass_user = [fid for k, fid in us.items() if ".mass" in k]
+        eff_user = [fid for k, fid in us.items() if "effort" in k]
+        cause = "物体が指の力に対して重すぎる（持ち上げるのに要る摩擦係数が 1 を超える）。"
+        if heavy and mass_user and not eff_user:
+            cause += "質量はユーザーが project.yaml に設定した値。"
+        cands.insert(0, _cand(
+            "object_too_heavy_for_grip", cause, "supported" if heavy else "not_supported", [f_b] + (mass_user + eff_user if heavy else []), [] if heavy else [f_b],
+            how_to_check="物体の実物の質量と、グリッパの仕様の把持力を比べる。",
+            fix=("project.yaml の overrides.task.objects[].mass を実物の質量にする（ユーザーに確認）。" if mass_user and not eff_user else
+                 "物体の質量の設定と、指の力の上限（robot.effort_limits・URDF の effort）のどちらが実物と違うかをユーザーに確認して直す。"),
+            rerun_from="configure_task" if mass_user and not eff_user else "configure_robot", ask_user=True))
+        if heavy and eff_user:
+            for c in cands:
+                if c["id"] == "grip_force_low" and c["support"] == "supported":
+                    c["supported_by"].append(f_b)
     # (d) 物体の幅と指の開き
     for c in grasp:
         d = c.get("detail") or {}
@@ -309,9 +354,9 @@ def analyze_grasp(ctx: Ctx, facts: Facts, checks: list[dict], report_name: str) 
             if inv_support == "supported":
                 cands[0]["supported_by"].append(fid)
     cands.append(_cand(
-        "other_physics", "上の候補では説明できない物理の設定（摩擦・質量・関節のゲイン）。", "unknown", [], [],
+        "other_physics", "上の候補では説明できない物理の設定（摩擦・関節のゲイン・物体のアセットの質量）。", "unknown", [], [],
         how_to_check="上の候補が否定されたら、import_robot の報告の gripper_motion と、物体ごとの失敗の差（" + f_ratio + "）を見る。",
-        fix="記録からは決められない。", rerun_from="launch_sim"))
+        fix="", rerun_from="launch_sim"))
     return cands
 
 
@@ -356,52 +401,91 @@ def analyze_joint_limits(ctx: Ctx, facts: Facts, checks: list[dict], report_name
                   rerun_from="configure_robot", ask_user=True)]
 
 
+MOVED_ENOUGH = 0.8  # 手先の移動の大きさ（指令の方向と、それ以外を合わせた距離）が指令のこの割合以上なら「動いた」
+REVERSED = 0.5  # 指令の向きの移動が、指令の距離のこの割合より大きく負なら「逆向き」
+
+
+def classify_motion(detail: dict) -> str | None:
+    """1 軸の検査の結果を分ける: reversed（逆向きに動いた）/ wrong_axis（十分動いたが別の向き）/ short（十分に動けない）/ ok。
+    符号・軸の誤りなら手先は指令と同じくらい動く（向きが違う）。届く範囲の端・特異姿勢・関節の限界では、どの向きにも十分に動けない。"""
+    m, cmd, off = detail.get("moved_along_m"), detail.get("commanded_m"), detail.get("off_axis_m")
+    if m is None or not cmd:
+        return None
+    total = math.hypot(m, off or 0.0)
+    if m < -REVERSED * cmd:
+        return "reversed"
+    if total < MOVED_ENOUGH * cmd:
+        return "short"
+    if off is not None and abs(off) > abs(m):
+        return "wrong_axis"
+    return "ok"
+
+
 def analyze_ik_direction(ctx: Ctx, facts: Facts, checks: list[dict]) -> list[dict]:
+    from urdf2vla.diagnosis_evidence import prior_warnings, user_settings
+
     rep = ctx.report("teleop_report.yaml")
     motions = rep.get("motions") or {}
     fids = [facts.add(f"検査 {c['name']} に失敗", c.get("detail"), f"build/teleop_report.yaml: checks[{c['name']}]") for c in checks]
-    f_all = facts.add("すべての軸の指令と移動 [m]", motions, "build/teleop_report.yaml: motions") if motions else None
-    signs = [((c.get("detail") or {}).get("moved_along_m"), (c.get("detail") or {}).get("commanded_m"), (c.get("detail") or {}).get("off_axis_m")) for c in checks]
-    reversed_ = any(m is not None and m < 0 for m, _, _ in signs)
-    offaxis = any(m is not None and o is not None and abs(o) > abs(m) for m, _, o in signs)
-    short = any(m is not None and cmd and 0 <= m < cmd for m, cmd, _ in signs)
-    f_short = None
-    if short and not reversed_ and not offaxis:
-        f_short = facts.add("手先は指令の向きに動いたが、指令の距離より短い（移動 / 指令）",
-                            {c["name"]: round(m / cmd, 3) for c, (m, cmd, _) in zip(checks, signs) if m is not None and cmd},
-                            "computed: build/teleop_report.yaml の moved_along_m / commanded_m", "computed")
-    cands = [_cand("ik_sign_or_axis", "teleop の指令の向き（軸・符号）と手先の動きが合っていない。",
-                   "supported" if (reversed_ or offaxis) else "not_supported",
-                   fids if (reversed_ or offaxis) else [], [] if (reversed_ or offaxis) else fids,
-                   how_to_check="移動量の符号（負なら逆向き）と、軸から外れた量を見る。approach_axis と base_pose の向きを見る。",
+    if motions:
+        facts.add("すべての軸の指令と移動 [m]", motions, "build/teleop_report.yaml: motions")
+    kinds = {c["name"]: classify_motion(c.get("detail") or {}) for c in checks}
+    f_kind = facts.add("軸ごとの動き方（reversed 逆向き / wrong_axis 十分動いたが別の向き / short 指令の 8 割まで動けない）", kinds,
+                       "computed: build/teleop_report.yaml の moved_along_m・off_axis_m・commanded_m（動いた距離 = √(moved_along² + off_axis²)）", "computed")
+    label = [c for c in (rep.get("checks") or []) if c.get("name", "").startswith("action_label") and not c.get("ok")]
+    f_label = facts.add("行動ラベル（IK の関節目標）と関節の状態の差が大きい", label[0].get("detail"), f"build/teleop_report.yaml: checks[{label[0]['name']}]") if label else None
+    us = user_settings(ctx, facts, ("robot.default_pose", "overrides.robot.base_pose", "overrides.task.home_tcp", "overrides.task.table"))
+    warn = prior_warnings(ctx, facts, "ik")
+    wrong = [n for n, k in kinds.items() if k in ("reversed", "wrong_axis")]
+    short = [n for n, k in kinds.items() if k == "short"]
+    if wrong and not short:
+        sign_sup, sign_by, sign_against = "supported", fids + [f_kind], []
+    elif short and not wrong:
+        sign_sup, sign_by, sign_against = "not_supported", [], [f_kind]
+    else:
+        sign_sup, sign_by, sign_against = "unknown", [f_kind] if wrong else [], [f_kind] if short else []
+    cands = [_cand("ik_sign_or_axis", "teleop の指令の向き（軸・符号）と手先の動きが合っていない。", sign_sup, sign_by, sign_against,
+                   how_to_check="逆向き（reversed）か、十分に動いて別の向き（wrong_axis）の軸があるかを見る。approach_axis と base_pose の向きを見る。",
                    fix="指令の向きを作る設定（arms[].approach_axis、base_pose、teleop の軸の対応）を確かめる。ロボットの向きはユーザに確認する。",
                    rerun_from="configure_robot", ask_user=True)]
-    # 届く範囲: 指令の先に手先を真下に向けて届くかを、ホストの数値 IK で調べる
+    # 十分に動けない: 届く範囲の端（腕がほぼ伸び切り）か、関節の限界・特異姿勢。ホストの IK で指令の先に届くかと腕の伸び具合を調べる
     reach_sup, reach_by, reach_against = "unknown", [], []
-    if short and not reversed_:
-        res = _reach_along(ctx, checks)
+    pose_user = [fid for k, fid in us.items() if "default_pose" in k]
+    src = (ctx.robot_config().get("provenance") or {}).get("default_pose")
+    if src:
+        f_src = facts.add("初期姿勢の出どころ（user = ユーザーの指定・回答、inferred = ツールの提案、default = 既定）", src,
+                          "generated/robot_config.yaml: provenance.default_pose")
+        if src != "user":
+            pose_user = []
+        else:
+            pose_user.append(f_src)
+    if short:
+        res = _reach_along(ctx, [c for c in checks if c["name"] in short])
         if res is not None:
             f_r = facts.add(f"指令した移動の先に手先を真下に向けたまま届くか、作業の構え（ホストの IK の解）での腕の伸び具合（{STRAIGHT} 以上でほぼ伸び切り）", res,
                             "computed: urdf2vla.urdf.reach.ReachChecker（generated/robot_config.yaml、task.yaml の home_tcp から指令の向きへ移動した点）",
                             "computed")
             straight = [r["arm_extension_at_start"] for r in res.values() if r.get("arm_extension_at_start") is not None]
             if any(not r["reachable"] for r in res.values()) or any(v >= STRAIGHT for v in straight):
-                reach_sup, reach_by = "supported", fids + [f_r]
+                reach_sup, reach_by = "supported", [f_kind, f_r] + pose_user + ([f_label] if f_label else [])
             else:
-                # ホストの IK で届いても、シミュレータの IK（差分 IK の一歩ずつの動き）が動き切れるとは限らないので、否定はしない
-                reach_sup, reach_by = "unknown", [f_short] if f_short else []
+                reach_by = [f_kind]
                 ctx.unknown.append("ホストの数値 IK では指令の先に届くが、シミュレータの IK が動き切れない理由（届く範囲の端・関節の可動範囲・特異姿勢）は、"
                                    "記録からは区別できない。")
-        elif f_short:
-            reach_by = [f_short]
-    elif reversed_:
-        reach_sup = "not_supported"
-    cands.append(_cand("near_reach_limit", "手先が腕の届く範囲の端（腕がほぼ伸び切った姿勢）にあり、指令した向きに動き切れない。", reach_sup, reach_by, reach_against,
-                       how_to_check="`urdf2vla view` で作業の構えの姿勢と台の位置を見る。",
-                       fix="台・物体を腕の内側へ寄せる（overrides.task）か、初期姿勢（robot.default_pose）を見直す。", rerun_from="configure_task"))
-    if f_all and short and not reversed_ and reach_sup != "supported":
-        cands.append(_cand("joint_limit_or_singularity", "指令の向きに動くと関節の可動範囲の端・特異姿勢に近づく。", "unknown", [f_short or f_all], [],
-                           how_to_check="import_robot の報告の初期姿勢と各関節の可動範囲を比べる。", fix="初期姿勢を見直す（ユーザに確認）。",
+        else:
+            reach_by = [f_kind]
+        reach_by += [w for w in warn if w not in reach_by]
+    elif wrong:
+        reach_sup, reach_against = "not_supported", [f_kind]
+    fix_reach = ("初期姿勢（robot.default_pose）はユーザーが設定した値なので、まずそれを見直す（`urdf2vla answer robot.default_pose=suggested` で提案の姿勢に戻す、"
+                 "または `urdf2vla view` で姿勢を保存し直す）。" if pose_user else
+                 "台・物体を腕の内側へ寄せる（overrides.task）か、初期姿勢（robot.default_pose）を見直す。")
+    cands.append(_cand("near_reach_limit", "作業の構えの手先が腕の届く範囲の端（腕がほぼ伸び切った姿勢）にあり、指令した向きに動き切れない。", reach_sup, reach_by, reach_against,
+                       how_to_check="`urdf2vla view` で作業の構えの姿勢と台の位置を見る。初期姿勢がどこから来たか（提案・ユーザーの回答）を見る。",
+                       fix=fix_reach, rerun_from="configure_robot" if pose_user else "configure_task", ask_user=bool(pose_user)))
+    if short and reach_sup != "supported":
+        cands.append(_cand("joint_limit_or_singularity", "指令の向きに動くと関節の可動範囲の端・特異姿勢に近づく。", "unknown", [f_kind] + warn, [],
+                           how_to_check="import_robot の報告の初期姿勢と各関節の可動範囲を比べる。", fix="",
                            rerun_from="configure_robot", ask_user=True))
     return cands
 
@@ -491,6 +575,91 @@ def analyze_generic_checks(ctx: Ctx, facts: Facts, checks: list[dict], report_na
     return cands
 
 
+def task_reach(ctx: Ctx) -> dict | None:
+    """タスクで手先が届くべき点（configure_task の reach_points と同じ作り方）に、手先を真下に向けて届くか（ホストの IK）。"""
+    try:
+        from urdf2vla.schema.robot import RobotConfig
+        from urdf2vla.schema.task import TaskConfig
+        from urdf2vla.skills.scene import APPROACH_HEIGHT, PLACE_HEIGHT_OFFSET
+        from urdf2vla.urdf.reach import ReachChecker
+    except Exception:  # noqa: BLE001
+        return None
+    rc, task = ctx.robot_config(), ctx.task()
+    model = ctx.urdf_model()
+    if not rc or not task or model is None:
+        return None
+    try:
+        cfg, t = RobotConfig.model_validate(rc), TaskConfig.model_validate(task)
+    except Exception:  # noqa: BLE001
+        ctx.unknown.append("生成された設定を schema で読めなかったため、届く範囲は調べていません。")
+        return None
+    if len(cfg.arms) != 1:
+        return None
+    top = t.table.top_z
+    half = max(o.size[2] for o in t.objects) / 2
+    place_z = top + (t.target.size[2] if t.target.is_container else 0.0) + half + PLACE_HEIGHT_OFFSET
+    tx, ty = t.target.pos
+    grasp_z = top + 0.03
+    pts = {
+        "置き場所（置く高さ）": (tx, ty, place_z),
+        "置き場所の真上（近づく高さ）": (tx, ty, place_z + APPROACH_HEIGHT),
+        "物体の範囲の奥の角（掴む高さ）": (t.spawn_x[1], t.spawn_y[0], grasp_z),
+        "物体の範囲の手前の角（掴む高さ）": (t.spawn_x[0], t.spawn_y[1], grasp_z),
+        "物体の範囲の上（近づく高さ）": (t.spawn_x[1], t.spawn_y[1], grasp_z + APPROACH_HEIGHT),
+    }
+    rch = ReachChecker(model, cfg, cfg.arms[0])
+    return {k: {"point": [round(v, 3) for v in p], "reachable": bool(rch.reachable(p))} for k, p in pts.items()}
+
+
+def analyze_collect_no_success(ctx: Ctx, facts: Facts, rep: dict) -> tuple[str, list[dict]]:
+    from urdf2vla.diagnosis_evidence import (
+        collect_summary,
+        prior_warnings,
+        user_settings,
+    )
+
+    summ = collect_summary(rep) or {}
+    f_s = facts.add("記録の試行のまとめ（結果・止まった段階・持ち上げた高さ・置き場所までの距離）", summ,
+                    "computed: build/collect_report.yaml: episodes（scripted_phase、object_lift_m、object_to_target_m、outcome）", "computed")
+    phases = summ.get("stopped_at_phase") or {}
+    top_phase = max(phases, key=phases.get) if phases else None
+    ph = int(top_phase.split(":")[0]) if top_phase else None
+    n_eps = summ.get("episodes") or 0
+    carried = (summ.get("carried_lifted_object") or 0) * 2 > n_eps  # 半分を超えるエピソードが、持ち上げて運ぶ段階まで進んだ
+    us = user_settings(ctx, facts, ("overrides.task.target.pos", "overrides.task.table", "overrides.task.spawn_x", "overrides.task.spawn_y", "robot.default_pose"))
+    warn = prior_warnings(ctx, facts, "collect")
+    reach = task_reach(ctx)
+    f_r = facts.add("タスクの点に手先を真下に向けて届くか（ホストの IK）", reach,
+                    "computed: urdf2vla.urdf.reach.ReachChecker（generated/robot_config.yaml、generated/task.yaml の target・spawn・table。configure_task の reach_points と同じ点）",
+                    "computed") if reach else None
+    tgt_unreach = bool(reach) and any(not v["reachable"] for k, v in reach.items() if k.startswith("置き場所"))
+    obj_unreach = bool(reach) and any(not v["reachable"] for k, v in reach.items() if k.startswith("物体"))
+    tgt_user = [fid for k, fid in us.items() if "target" in k or "table" in k]
+    cands = []
+    at_place = carried
+    cands.append(_cand(
+        "target_unreachable", "置き場所（またはその真上）に手先が届かず、物体を運べない。",
+        "supported" if at_place and tgt_unreach else ("not_supported" if reach and not tgt_unreach else "unknown"),
+        ([f_s] + ([f_r] if f_r else []) + tgt_user) if at_place and tgt_unreach else ([f_s] if at_place else []), [f_r] if reach and not tgt_unreach else [],
+        how_to_check="`urdf2vla view` で置き場所と腕の届く範囲を見る。表の置き場所の点が届くかを見る。",
+        fix=("置き場所（project.yaml の overrides.task.target.pos、台）はユーザーが設定した値なので、腕の届く範囲に戻す。" if tgt_user else
+             "置き場所を腕の届く範囲に置く（configure_task の自動の配置に戻すか、overrides.task.target.pos を内側へ）。"),
+        rerun_from="configure_task", ask_user=bool(tgt_user)))
+    early = ph is not None and ph <= 1
+    cands.append(_cand(
+        "object_unreachable", "物体の置かれる範囲（またはその上）に手先が届かず、掴めない。",
+        "supported" if early and obj_unreach else ("not_supported" if reach and not obj_unreach else "unknown"),
+        [f_s] + ([f_r] if f_r else []) if early and obj_unreach else ([f_s] if early else []), [f_r] if reach and not obj_unreach else [],
+        how_to_check="`urdf2vla view` で物体の範囲と腕の届く範囲を見る。", fix="物体の範囲（overrides.task.spawn_x・spawn_y）を腕の届く範囲にする。",
+        rerun_from="configure_task"))
+    grasp_stage = ph is not None and ph >= 2 and not carried
+    cands.append(_cand(
+        "grasp_fails_during_collect", "掴む・持ち上げる段階で物体を保持できていない（把持の問題）。", "unknown" if grasp_stage else "not_supported",
+        [f_s] + warn if grasp_stage else [], [] if grasp_stage else [f_s],
+        how_to_check="launch_sim の把持の検査（grasp_hold）が通っていたか、episodes の object_lift_m を見る。", fix="", rerun_from="launch_sim"))
+    return "collect_dataset.no_success", cands
+
+
 # ---- エラー文の解析（工程が例外・エラーで止まったとき）
 
 
@@ -572,10 +741,53 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
         c1 = _cand("opening_underestimated", "ツールの開き幅の推定（指の可動量の和）が、指の形から決まる実際の開き幅より小さい。", sup1, by1, ag1,
                    how_to_check="`urdf2vla view` で指を開き、指の腹どうしの距離を測る。実機の仕様の開き幅を見る。",
                    fix="実際の開き幅をユーザに確認し、`urdf2vla answer grippers.0.max_opening=<m>` で与える。", rerun_from="configure_task", ask_user=True)
-        c2 = _cand("objects_too_wide", "選んだ物体が、このグリッパの実際の開き幅（から指の厚みの余裕を引いた幅）より大きい。", sup2, by2, ag2,
-                   how_to_check="物体の幅と、実際の開き幅を比べる。", fix="project.yaml の task.objects に小さい物体（cube、lime など）を選ぶ。",
-                   rerun_from="configure_task")
-        return "configure_task.no_object_fits", [c1, c2]
+        # ロボットの能力（URDF から決まる開き幅）がタスクの要求に足りないとき、記録からは「URDF の指の可動範囲が実物と違う」か
+        # 「物体の選び方が大きすぎる」かを区別できない（どちらも同じ記録になる）。実物の仕様で確かめるまで、どちらも推奨しない
+        from urdf2vla.diagnosis_evidence import user_settings
+
+        rc = ctx.robot_config()
+        g = (rc.get("grippers") or [{}])[0]
+        lims = rc.get("joint_limits") or {}
+        f_lim = facts.add("URDF のグリッパの関節の可動範囲", {j: lims.get(j) for j in g.get("joints") or []},
+                          "generated/robot_config.yaml: joint_limits（URDF の limit）") if g.get("joints") else None
+        us = user_settings(ctx, facts, ("overrides.task.objects", "robot.gripper", "overrides.robot.grippers"))
+        sup_task = "not_supported" if sup2 == "not_supported" else "unknown"
+        c2 = _cand("objects_too_wide", "選んだ物体が、このグリッパの実物の開き幅より大きい（タスクの選び方）。", sup_task,
+                   by2 if sup2 == "supported" else [], ag2,
+                   how_to_check="グリッパの仕様（カタログ）の最大の開き幅と、物体の幅を比べる。仕様の開き幅が URDF から求めた値と同じなら、この候補。",
+                   fix="（仕様で確かめた後）project.yaml の task.objects に、開き幅に入る物体を選ぶ。", rerun_from="configure_task")
+        c3 = _cand("urdf_gripper_range_wrong", "URDF の指の関節の可動範囲（limit）が実物より狭く、ツールが開き幅を小さく見積もった（ロボットの記述の誤り）。",
+                   "not_supported" if sup2 == "not_supported" else "unknown", (by2 + ([f_lim] if f_lim else [])) if sup2 == "supported" else [], ag2,
+                   how_to_check="グリッパの仕様の最大の開き幅と、URDF の指の関節の limit から求まる開き幅を比べる。仕様の方が大きければ、この候補。",
+                   fix="（仕様で確かめた後）URDF の指の関節の limit を実物の値に直す（URDF の修正はユーザーが決める）。", rerun_from="inspect_robot", ask_user=True)
+        if sup2 == "supported":
+            ctx.unknown.append("URDF から求めた開き幅が物体より小さいことは記録で分かるが、URDF の値が実物と同じか（物体の選び方の問題か、ロボットの記述の誤りか）は、"
+                               "グリッパの仕様と比べないと分からない。")
+        if sup2 == "supported":
+            c2["supported_by"] += list(us.values())
+        return "configure_task.no_object_fits", [c1, c2, c3]
+    # inspect_robot: エラー文の名前が URDF に無い（参照の誤記）→ URDF にある近い名前を事実にする
+    if ctx.skill == "inspect_robot" and re.search(r"存在しない|not found|undefined|does not exist", text):
+        from urdf2vla.diagnosis_evidence import nearest_names, undefined_names
+
+        urdf = ctx.project.root / str((ctx.project_yaml().get("robot") or {}).get("urdf") or "")
+        names = {"link": [], "joint": []}
+        if urdf.is_file():
+            src = urdf.read_text(errors="replace")
+            names = {"link": re.findall(r"<link\s+name=\"([^\"]+)\"", src), "joint": re.findall(r"<joint\s+name=\"([^\"]+)\"", src)}
+        else:
+            ctx.unknown.append("project.yaml の robot.urdf のファイルを読めないため、URDF の名前と比べていません。")
+        missing = [n for n in undefined_names(text) if n not in names["link"] and n not in names["joint"]]
+        if missing and (names["link"] or names["joint"]):
+            near = {n: nearest_names(n, names["link"] + names["joint"]) for n in missing}
+            f_n = facts.add("エラー文の名前のうち URDF に無いものと、URDF にある近い名前（編集距離）", near,
+                            "computed: logs/latest_inspect_robot.json の errors の名前と、project.yaml の robot.urdf の <link>・<joint> の名前", "computed")
+            typo = any(v for v in near.values())
+            return "inspect_robot.undefined_reference", [_cand(
+                "urdf_reference_typo", "URDF の中の参照（joint の parent/child など）が、存在しない名前を指している（名前の誤記）。",
+                "supported" if typo else "unknown", [f_n], [],
+                how_to_check="URDF でエラー文の joint を探し、参照している名前と、近い名前の link を比べる。",
+                fix="URDF の参照を正しい名前に直す（表の近い名前が候補。URDF の修正はユーザーが決める）。", rerun_from="inspect_robot", ask_user=True)]
     # inspect_robot: メッシュが見つからない
     mm = re.search(r"メッシュ (\d+) 件の場所が分かりません（例: ([^）]+)）", text)
     if mm:
@@ -621,13 +833,30 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
         f_d = facts.add("問題のあるデモの数 / 問題の総数", {"demos": len(data.get("affected_demos") or []), "problems": data.get("dataset_problem_count")},
                         f"logs/latest_{ctx.skill}.json: data.affected_demos, data.dataset_problem_count")
         f_1 = facts.add("最初の問題", probs[0], f"logs/latest_{ctx.skill}.json: data.dataset_problems[0]")
-        kind = {"missing_key": "missing_key", "frame_count": "frame_count_mismatch"}.get(kinds[0], "dimension_mismatch") if len(kinds) == 1 else "precheck"
-        cid = {"missing_key": "dataset_missing_camera", "frame_count": "dataset_frames_mismatch"}.get(kinds[0], "dataset_content_mismatch") if len(kinds) == 1 else "dataset_content_mismatch"
-        c = [_cand(cid, "HDF5 の中身が、記録に使った設定・今の設定（vla_interface・カメラ）と合わない（記録の後の設定の変更、データの編集・破損、記録の途中の欠け）。",
-                   "supported", [f_p, f_d, f_1], [],
-                   how_to_check="HDF5 の /data の属性（vla_interface・cameras）と今の設定を比べる。同じなら HDF5 の中身が壊れている。",
-                   fix="記録したときの設定に戻すか、別の --dataset 名で記録し直す。問題のデモだけを除いて変換はしない。", rerun_from="collect_dataset")]
+        names = {"missing_key": "missing_key", "frame_count": "frame_count_mismatch", "non_finite": "non_finite_values", "image_format": "image_format", "empty": "empty_demo"}
+        kind = names.get(kinds[0], "dimension_mismatch") if len(kinds) == 1 else "precheck"
+        if kinds == ["non_finite"]:
+            c = [_cand("dataset_non_finite", "HDF5 の状態・行動に NaN・Inf がある（データの編集・破損、または記録中のシミュレーションの発散）。",
+                       "supported", [f_p, f_d, f_1], [],
+                       how_to_check="該当するデモの、最初の非有限値の前後の値を見る（急に大きくなっていれば記録中の発散、1 か所だけなら破損・編集）。"
+                       "launch_sim の検査（姿勢を保てるか）が通っていたかを見る。",
+                       fix="そのデータセットは使わず、別の --dataset 名で記録し直す。値を埋めて変換はしない。", rerun_from="collect_dataset")]
+        else:
+            cid = {"missing_key": "dataset_missing_camera", "frame_count": "dataset_frames_mismatch"}.get(kinds[0], "dataset_content_mismatch") if len(kinds) == 1 else "dataset_content_mismatch"
+            c = [_cand(cid, "HDF5 の中身が、記録に使った設定・今の設定（vla_interface・カメラ）と合わない（記録の後の設定の変更、データの編集・破損、記録の途中の欠け）。",
+                       "supported", [f_p, f_d, f_1], [],
+                       how_to_check="HDF5 の /data の属性（vla_interface・cameras）と今の設定を比べる。同じなら HDF5 の中身が壊れている。",
+                       fix="記録したときの設定に戻すか、別の --dataset 名で記録し直す。問題のデモだけを除いて変換はしない。", rerun_from="collect_dataset")]
         return f"convert_dataset.{kind}", c
+    if data.get("dataset_format") is not None and data.get("supported_formats"):
+        f = facts.add("HDF5 の形式の版と、この版が読める版", {"dataset_format": data["dataset_format"], "supported": data["supported_formats"]},
+                      f"logs/latest_{ctx.skill}.json: data.dataset_format, data.supported_formats")
+        newer = data["dataset_format"] > max(data["supported_formats"])
+        return "convert_dataset.format_version", [_cand(
+            "dataset_format_unsupported", ("この版より新しい urdf2vla で記録したデータ（形式が違う）。" if newer else "古い版の urdf2vla で記録したデータ（形式が違う）。"),
+            "supported", [f], [], how_to_check="HDF5 の /data の urdf2vla_format 属性と、記録に使った urdf2vla の版を見る。",
+            fix=("記録した版の urdf2vla で変換するか、この版の collect_dataset で記録し直す。" if newer else "今の版の collect_dataset で記録し直す。"),
+            rerun_from="collect_dataset")]
     # collect_dataset: 既存の HDF5 と設定が違う（V2 は追記せずに止める）
     if data.get("append_mismatch"):
         f_m = facts.add("記録済みのデモの属性と今の設定で違う項目", {m["key"]: m["fields"] or m["problem"] for m in data["append_mismatch"]},
@@ -678,6 +907,10 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
         return "convert_dataset.format_version", [_cand(
             "old_dataset_format", "古い版の urdf2vla で記録したデータ（形式が違う）。", "supported", [f], [],
             how_to_check="HDF5 の /data の urdf2vla_format 属性を見る。", fix="今の版の collect_dataset で記録し直す。", rerun_from="collect_dataset")]
+    # collect_dataset: 成功したデモが無い → エピソードがどの段階で止まったか、物体と置き場所に手先が届くか
+    rep_c = ctx.report("collect_report.yaml") if ctx.skill == "collect_dataset" else {}
+    if rep_c and (rep_c.get("saved") == 0 or "成功したデモがありません" in text):
+        return analyze_collect_no_success(ctx, facts, rep_c)
     # train_vla: 失敗（ログの末尾を見る）
     if ctx.skill == "train_vla":
         oom = re.search(r"(CUDA out of memory[^\n]{0,200}|OutOfMemoryError[^\n]{0,200})", ctx.log_tail)
@@ -741,33 +974,123 @@ def build_diagnosis(project: Project, skill: str, last: SkillResult, log_tail: s
         if kind:
             kinds.append(kind)
             candidates += cands
+    # 設定を変えた後に、生成された設定を作り直していない（project.yaml の overrides が generated/*.yaml に入っていない）。どの失敗にも関わりうる
+    from urdf2vla.diagnosis_evidence import REGENERATED_BY, override_drift
+
+    drift = override_drift(ctx)
+    if drift:
+        f_dr = facts.add("project.yaml の overrides のうち、生成された設定に入っていない値（設定の後に作り直していない）", drift,
+                         "computed: project.yaml の overrides と generated/*.yaml の同じ場所の比較", "computed")
+        gens = sorted({REGENERATED_BY[d["file"]] for d in drift if d["file"] in REGENERATED_BY}, key=lambda k: _pipeline_index(k))
+        candidates.insert(0, _cand(
+            "generated_config_stale", "project.yaml の設定を変えた後に、その設定を使う工程（" + "・".join(gens) + "）を再実行していない（生成された設定が古い）。",
+            "supported", [f_dr], [],
+            how_to_check="表の値を、project.yaml と generated/*.yaml で見比べる。",
+            fix=f"設定は変えずに {gens[0]} から再実行する（生成された設定を作り直す）。" if gens else "設定は変えずに、生成された設定を作り直す工程から再実行する。",
+            rerun_from=gens[0] if gens else ctx.skill))
+        kinds.append("config.not_regenerated")
+    # 前の工程の後に project.yaml・answers.yaml が変わった（state.json）。関係する変更かは分からないので、事実と確かめ方にだけ出す
+    from urdf2vla.diagnosis_evidence import inputs_changed
+
+    changed = [c for c in inputs_changed(project, skill) if c["skill"] in REGENERATED_BY.values()]
+    if changed and not drift:
+        f_ch = facts.add("この工程の前の工程のうち、最後の実行の後に project.yaml・answers.yaml が変わったもの", changed,
+                         "computed: state.json の inputs_hash と、今の project.yaml・answers.yaml の hash の比較")
+        candidates.append(_cand(
+            "inputs_changed_after_step", "設定（project.yaml・answers.yaml）を変えた後に、その設定を使う工程を再実行していない可能性。", "unknown", [f_ch], [],
+            how_to_check="変えた値が表の工程の生成物（generated/*.yaml）に入っているかを見る。入っていなければ、その工程から再実行する。",
+            fix="", rerun_from=changed[0]["skill"]))
     # 既知のログのパターン（V1 の findings）: 一致した文言を事実として、原因は候補（未確認）として添える
     for f in pattern_findings:
         if any(c["id"] == f"log_pattern:{f['id']}" for c in candidates):
             continue
         fid = facts.add(f"ログに既知のパターン '{f['id']}' の文言がある", f.get("evidence", "")[:300], f"logs/latest_{skill}.json と {last.log or 'ログ'}")
-        candidates.append(_cand(f"log_pattern:{f['id']}", f["cause"], "supported" if not candidates else "unknown", [fid], [],
+        # 文言の一致は、原因を区別する根拠ではない（同じ文言は別の原因でも出る）ので、支持にはしない
+        candidates.append(_cand(f"log_pattern:{f['id']}", f["cause"], "unknown", [fid], [],
                                 how_to_check="ログの該当箇所を見る。", fix=f["fix"], rerun_from=skill))
     if not candidates:
         ctx.unknown.append("記録から原因の候補を出せませんでした。エラー文とログの末尾をユーザに見せてください。")
     candidates.sort(key=lambda c: SUPPORT_ORDER[c["support"]])  # 安定ソート: 同じ支持の中は解析の順
-    top = next((c for c in candidates if c["support"] == "supported"), None)
-    rerun = (top or {}).get("rerun_from") or skill
+    return assemble(ctx, skill, phase, failed, kinds, facts, candidates)
+
+
+def _pipeline_index(skill: str) -> int:
     from urdf2vla.registry import PIPELINE
 
+    return PIPELINE.index(skill) if skill in PIPELINE else len(PIPELINE)
+
+
+# 工程を再実行したときに作り直すファイル（既存の成果物への影響）
+REGENERATES = {
+    "inspect_robot": ["generated/robot_metadata.yaml"],
+    "configure_robot": ["generated/robot_config.yaml", "build/robot.urdf"],
+    "configure_task": ["generated/task.yaml"],
+    "configure_camera": ["generated/cameras.yaml"],
+    "import_robot": ["build/ のロボットの USD", "build/import_report.yaml"],
+    "launch_sim": ["build/launch_report.yaml", "snapshots/"],
+    "configure_vla_interface": ["generated/vla_interface.yaml"],
+    "setup_teleoperation": ["generated/teleop.yaml", "build/teleop_report.yaml"],
+    "collect_dataset": ["datasets/<--dataset>.hdf5（同じ名前なら追記）", "build/collect_report.yaml"],
+    "convert_dataset": ["datasets/<--dataset>_gr00t/（--force のときだけ上書き）", "build/convert_report.yaml"],
+    "train_vla": ["training/"],
+    "evaluate_vla": ["build/eval_report.yaml"],
+}
+
+
+def artifacts_effect(ctx: Ctx, rerun: str, later: list[str]) -> dict:
+    """直した後に再実行する工程が作り直すファイルと、記録済みのデータの扱い。"""
+    steps = [rerun] + later
+    regen = [f for s in steps for f in REGENERATES.get(s, [])]
+    datasets = sorted(p.name for p in (ctx.project.root / "datasets").glob("*.hdf5")) if (ctx.project.root / "datasets").is_dir() else []
+    if datasets and _pipeline_index(rerun) < _pipeline_index("collect_dataset"):
+        data = (f"記録済みのデータ（{', '.join(datasets)}）は直す前の設定で記録したもの。直した後は別の --dataset 名で記録し直し、混ぜない"
+                "（同じ名前で記録すると collect_dataset が設定の違いを見つけて止まる）。")
+    elif datasets and rerun == "collect_dataset":
+        data = f"記録済みのデータ（{', '.join(datasets)}）は原因を直す前のもの。同じ --dataset 名で記録すると追記になるので、別の名前で記録する。"
+    else:
+        data = "記録済みのデータには触れない。" if datasets else "記録済みのデータは無い。"
+    return {"rerun_steps": steps, "regenerates": regen, "data": data}
+
+
+def assemble(ctx: Ctx, skill: str, phase, failed: list[dict], kinds: list[str], facts: Facts, candidates: list[dict]) -> dict:
+    """9 つの項目にまとめる: 失敗した工程 / 事実 / 候補 / 各候補の根拠 / 不足している情報 / 確かめ方 / 推奨する修正 / 再実行する工程 / 成果物への影響。
+    推奨する修正は、区別する根拠で支持された候補が 1 つだけで、修正が書かれているときだけ出す。それ以外は確かめ方を先に出す。"""
+    from urdf2vla.registry import PIPELINE
+
+    supported = [c for c in candidates if c["support"] == "supported"]
+    stale = next((c for c in supported if c["id"] == "generated_config_stale"), None)
+    others = [c for c in supported if c is not stale]
+    if stale is not None:
+        status, top = "needs_check", stale  # 設定が古いままの記録で原因を決めない。まず作り直してから
+    elif len(others) == 1 and others[0]["fix"]:
+        status, top = "identified", others[0]
+    elif others:
+        status, top = "needs_check", None
+    else:
+        status, top = ("needs_check" if candidates else "unknown"), None
+    rerun = (top or {}).get("rerun_from") or skill
     later = PIPELINE[PIPELINE.index(rerun) + 1 : PIPELINE.index(skill) + 1] if rerun in PIPELINE and skill in PIPELINE and PIPELINE.index(rerun) < PIPELINE.index(skill) else []
+    checks = [{"candidate": c["id"], "how_to_check": c["how_to_check"] or ("根拠の事実（" + "、".join(c["supported_by"]) + "）を記録のファイルで確かめる。")}
+              for c in candidates if c["support"] != "not_supported" and (c["how_to_check"] or c["supported_by"])]
     if top:
+        recommended = {"candidate": top["id"], "change": top["fix"], "requires_user_confirmation": bool(top["fix_requires_user"]),
+                       "rerun_from": rerun}
         action = ("ユーザに確認してから直す: " if top["fix_requires_user"] else "直す: ") + top["fix"]
         safe_when = "候補「" + top["cause"] + "」を確かめ方（how_to_check）で確かめた後。確かめずに同じ工程を繰り返さない。"
     else:
-        action = "直さずに確かめる: 候補の how_to_check を上から順に行い、結果をユーザに見せる。"
+        recommended = None
+        action = "直さずに確かめる: checks を上から順に行い、結果をユーザに見せる。根拠の無い設定の変更（solver の反復回数など）はしない。"
         safe_when = "原因が分かるまで、同じ工程をそのまま繰り返さない（結果は変わらない）。"
     return {
         "failure_kind": " + ".join(kinds) if kinds else f"{skill}.unknown",
+        "status": status,
         "stage": {"skill": skill, "phase": phase, "failed_checks": [c["name"] for c in failed]},
         "observed": facts.items,
         "candidates": candidates,
-        "unknown": ctx.unknown,
+        "unknown": list(dict.fromkeys(ctx.unknown)),
+        "checks": checks,
+        "recommended_fix": recommended,
+        "artifacts": artifacts_effect(ctx, rerun, later),
         "next_safe_action": {
             "action": action,
             "rerun_from": rerun,

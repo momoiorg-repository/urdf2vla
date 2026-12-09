@@ -168,6 +168,14 @@ def cmd_status(args) -> int:
                               "do": f"logs/latest_{r['skill']}.json の questions に `urdf2vla answer --project {project.root} key=value` で答え、{r['skill']} をやり直す"})
     if attention:
         out["attention"] = attention
+    try:  # 設定を変えた後に作り直していない生成物（V2.1）
+        from urdf2vla.diagnosis_evidence import stale_warnings
+
+        stale = stale_warnings(project)
+    except Exception:  # noqa: BLE001
+        stale = []
+    if stale:
+        out["stale"] = stale
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 
@@ -327,6 +335,12 @@ def run_skill(name: str, args) -> int:
         result = run_sim_skill(load_runtime(spec.runs_in), name, project, extra, log_path, timeout, kind=spec.runs_in)
     if result.status == "error" and not result.next:
         result.next = ["diagnose"]
+    try:  # 設定を変えた後に、前の工程の生成物を作り直していない（V2.1）。警告だけで、結果は変えない
+        from urdf2vla.diagnosis_evidence import stale_warnings
+
+        result.warnings += [w for w in stale_warnings(project, name) if w not in result.warnings]
+    except Exception:  # noqa: BLE001, S110 - 警告の計算の失敗で工程の結果を変えない
+        pass
     project.record(result, inputs_hash=file_hash(project.root / "project.yaml", project.root / "answers.yaml"))
     return _emit(result)
 
