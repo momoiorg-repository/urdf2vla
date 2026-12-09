@@ -17,6 +17,30 @@ def _check(checks: list, name: str, ok: bool, detail, fix: str | None = None) ->
     return ok
 
 
+def _fail_default_out_of_limits(cfg: RobotConfig, message: str, result: SkillResult) -> None:
+    """Isaac Lab が初期姿勢を関節の可動範囲の外と判定したとき: 関節・値・範囲を事実として返し、値は変えずに止める。"""
+    import re
+
+    rows = []
+    for name, val, lo, hi in re.findall(r"'([^']+)': (-?[\d.eE+-]+) not in \[(-?[\d.eE+-]+), (-?[\d.eE+-]+)\]", message):
+        v, lo_f, hi_f = float(val), float(lo), float(hi)
+        urdf = cfg.joint_limits.get(name)
+        src = next((f"grippers.{g.name}.open" for g in cfg.grippers if name in g.open), None) or (
+            "robot.default_pose" if name in (cfg.default_pose or {}) else "（グリッパの mimic の追従関節: 主の関節の開いた値から計算）")
+        rows.append({"joint": name, "value": v, "limits_in_sim": [lo_f, hi_f], "urdf_limits": list(urdf) if urdf else None,
+                     "distance_to_nearest_limit": round(min(abs(v - lo_f), abs(v - hi_f)), 6), "value_from": src})
+    at_limit = [r["joint"] for r in rows if r["distance_to_nearest_limit"] <= 1e-4]
+    result.data = {"default_pose_out_of_limits": rows}
+    result.fail(
+        "初期姿勢の関節の値が、シミュレータの可動範囲の外と判定されました（"
+        + ", ".join(f"{r['joint']}={r['value']} 範囲 {r['limits_in_sim']}" for r in rows[:4])
+        + (" ほか" if len(rows) > 4 else "") + "）。"
+        + (f"{len(at_limit)} 個は可動範囲の端ちょうど（差 0.1 mrad 以下）で、USD への変換の丸めで外に出た可能性があります。" if at_limit else "")
+        + "値は自動では変えていません。グリッパの開いた位置・初期姿勢を、可動範囲の少し内側にするか（ロボットの事実なのでユーザに確認）、"
+        "`urdf2vla diagnose --skill import_robot` で候補を確かめてから configure_robot からやり直してください。"
+    )
+
+
 def run(project: Project, args, result: SkillResult, app=None) -> None:
     import torch
 
@@ -56,7 +80,13 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
 
     sim = sim_utils.SimulationContext(sim_utils.SimulationCfg(dt=0.01, device="cuda:0"))
     robot = Articulation(articulation_cfg(cfg, usd_path, "/World/Robot"))
-    sim.reset()
+    try:
+        sim.reset()
+    except ValueError as e:
+        if "default positions out of the limits" not in str(e):
+            raise
+        _fail_default_out_of_limits(cfg, str(e), result)
+        return
 
     # (a) USD の関節 = URDF の可動関節（mimic の follower も関節として残る）
     sr_joints = {j for sr in simready.values() for j in sr.joints}

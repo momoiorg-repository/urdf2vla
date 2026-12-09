@@ -95,6 +95,43 @@ def _open_source(project: Project, src: Path, h5, result: SkillResult):
     return VlaInterface.model_validate(json.loads(data.attrs["vla_interface"]))
 
 
+def _precheck(data, demos: list[str], vla, cameras: list[str], extra_keys: tuple[str, ...] = ()) -> list[dict]:
+    """変換する前に、すべての成功デモに必要なキー・次元・フレーム数があるかを調べる（何も書かないうちに止めるため）。
+    問題ごとに {demo, problem, key, expected, actual} を返す。"""
+    problems = []
+    for name in demos:
+        g = data[name]
+        T = g["actions"].shape[0] if "actions" in g else None
+        for key in ("obs/state", "actions", *extra_keys, *(f"obs/images/{c}" for c in cameras)):
+            if key not in g:
+                problems.append({"demo": name, "problem": "missing_key", "key": key, "expected": "あり", "actual": "なし"})
+        if "obs/state" in g and g["obs/state"].shape[1:] != (vla.state.dimension,):
+            problems.append({"demo": name, "problem": "state_dim", "key": "obs/state", "expected": vla.state.dimension,
+                             "actual": list(g["obs/state"].shape[1:])})
+        if "actions" in g and g["actions"].shape[1:] != (vla.action.dimension,):
+            problems.append({"demo": name, "problem": "action_dim", "key": "actions", "expected": vla.action.dimension,
+                             "actual": list(g["actions"].shape[1:])})
+        if T is None:
+            continue
+        for key in ("obs/state", *extra_keys, *(f"obs/images/{c}" for c in cameras)):
+            if key in g and g[key].shape[0] != T:
+                problems.append({"demo": name, "problem": "frame_count", "key": key, "expected": T, "actual": g[key].shape[0]})
+    return problems
+
+
+def _fail_precheck(project: Project, src: Path, problems: list[dict], result: SkillResult) -> None:
+    kinds = sorted({p["problem"] for p in problems})
+    demos = sorted({p["demo"] for p in problems})
+    first = problems[0]
+    result.data = {"dataset_problems": problems[:50], "dataset_problem_count": len(problems), "affected_demos": demos}
+    result.fail(
+        f"{project.rel(src)} の {len(demos)} 個のデモが vla_interface と合いません（{', '.join(kinds)}）。"
+        f"最初の問題: {first['demo']} の {first['key']}（期待 {first['expected']}、実際 {first['actual']}）。"
+        "何も書き出していません。一覧は data.dataset_problems。記録し直す（別の --dataset 名で collect_dataset）か、"
+        "その設定で記録したデータを選んでください。"
+    )
+
+
 def _write_meta(out: Path, robot_name: str, fps: float, episodes: list, tasks: dict, features: dict, n_videos: int, modality: dict, layout: dict) -> None:
     n, total = len(episodes), sum(e["length"] for e in episodes)
     info = {
@@ -185,14 +222,18 @@ def run(project: Project, args, result: SkillResult) -> None:
     if not src.exists():
         result.fail(f"{project.rel(src)} がありません。collect_dataset --dataset {args.dataset} を先に実行してください。")
         return
-    out = _output_dir(project, args, result)
-    if out is None:
-        return
 
     with h5py.File(src, "r") as h5:
         data = h5["data"]
         vla = _open_source(project, src, h5, result)
         if vla is None:
+            return
+        problems = _precheck(data, [n for n in _demo_order(data.keys()) if bool(data[n].attrs.get("success", True))], vla,
+                             [img.camera for img in vla.images])
+        if problems:
+            return _fail_precheck(project, src, problems, result)
+        out = _output_dir(project, args, result)  # 調べ終わってから（--force で前の変換結果を消すのはここ）
+        if out is None:
             return
         fps = float(data.attrs["fps"])
         instruction = str(data.attrs.get("language_instruction", vla.language_instruction))
@@ -319,9 +360,6 @@ def run_droid(project: Project, args, result: SkillResult) -> None:
     cams_yaml = project.root / "generated" / "cameras.yaml"
     cameras = (yaml.safe_load(cams_yaml.read_text()) or {}).get("cameras", []) if cams_yaml.exists() else []
     exterior_arg = [e.strip() for e in (getattr(args, "exterior", None) or "").split(",") if e.strip()] or None
-    out = _output_dir(project, args, result)
-    if out is None:
-        return
 
     with h5py.File(src, "r") as h5:
         data = h5["data"]
@@ -340,6 +378,12 @@ def run_droid(project: Project, args, result: SkillResult) -> None:
         demos = [n for n in _demo_order(data.keys()) if bool(data[n].attrs.get("success", True))]
         if not demos:
             result.fail("変換できる成功デモがありません。")
+            return
+        problems = _precheck(data, demos, vla, [wrist, *exteriors], ("obs/tcp_pos", "obs/tcp_quat"))
+        if problems:
+            return _fail_precheck(project, src, problems, result)
+        out = _output_dir(project, args, result)
+        if out is None:
             return
         episodes, total, ep = [], 0, 0
         features: dict = {}

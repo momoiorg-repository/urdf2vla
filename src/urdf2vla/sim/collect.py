@@ -153,6 +153,33 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
     device_kind = args.device or c.teleop.device
     num_demos = int(args.num_demos)
     max_attempts = int(args.max_attempts) or num_demos * 3
+    path = project.root / "datasets" / f"{args.dataset}.hdf5"
+    cfg_attrs = {
+        "urdf2vla_format": DATASET_FORMAT,
+        "robot_name": c.robot.robot_name,
+        "fps": c.vla.control_hz,
+        "render_fix": c.task.render_fix,
+        "state_names": json.dumps(c.vla.state.names),
+        "action_names": json.dumps(c.vla.action.names),
+        "cameras": json.dumps({cam.name: cam.model_dump(mode="json") for cam in c.cameras.cameras}),
+        "task": json.dumps(c.task.model_dump(mode="json")),
+        "vla_interface": json.dumps(c.vla.model_dump(mode="json")),
+    }
+    if path.exists():  # 既存のデモに足す前に、記録したときの設定と今の設定が同じかを調べる（シミュレータを起動する前に）
+        from urdf2vla.dataset_compat import append_mismatch
+
+        with h5py.File(path, "r") as h5r:
+            d = h5r.get("data")
+            n_old = len([k for k in d.keys() if k.startswith("demo_")]) if d is not None else 0
+            mism = append_mismatch(dict(d.attrs), cfg_attrs) if n_old else []
+        if mism:
+            result.data = {"append_mismatch": mism, "existing_demos": n_old, "dataset": project.rel(path)}
+            result.fail(
+                f"{project.rel(path)} には別の設定で記録したデモが {n_old} 個あります（違う属性: {', '.join(m['key'] for m in mism)}）。"
+                "追記すると設定の違うデモが混ざるので、記録していません。新しい設定で記録するなら別の名前（--dataset <新しい名前>）を使うか、"
+                "古いファイルを別の場所へ移してください（違う項目は data.append_mismatch）。"
+            )
+            return
     env, env_id = make_env(c, "teleop")
     torch.manual_seed(int(args.seed))  # 環境の作成（Isaac Lab）が乱数の種を設定し直すので、その後で設定する
     view = SimView(env, c.robot, c.task, c.vla, project_root=project.root)
@@ -162,25 +189,15 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
     cams = [i.camera for i in c.vla.images]
     max_step = c.teleop.scripted_max_step if device_kind == "scripted" else c.teleop.pos_step
 
-    out_dir = project.root / "datasets"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{args.dataset}.hdf5"
+    path.parent.mkdir(parents=True, exist_ok=True)
     h5 = h5py.File(path, "a")
     data = h5.require_group("data")
     start_idx = len([k for k in data.keys() if k.startswith("demo_")])
     data.attrs.update(
         {
-            "urdf2vla_format": DATASET_FORMAT,
-            "robot_name": c.robot.robot_name,
+            **cfg_attrs,
             "env_id": env_id,
-            "fps": c.vla.control_hz,
-            "render_fix": c.task.render_fix,
-            "state_names": json.dumps(c.vla.state.names),
-            "action_names": json.dumps(c.vla.action.names),
             "joint_names_sim_order": json.dumps(view.robot.joint_names),
-            "cameras": json.dumps({cam.name: cam.model_dump(mode="json") for cam in c.cameras.cameras}),
-            "task": json.dumps(c.task.model_dump(mode="json")),
-            "vla_interface": json.dumps(c.vla.model_dump(mode="json")),
             "language_instruction": c.vla.language_instruction,
         }
     )

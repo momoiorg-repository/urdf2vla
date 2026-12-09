@@ -125,6 +125,7 @@ def run(project: Project, args, result: SkillResult) -> None:
     job = args.job or f"{project.name}_{args.dataset}"
     job_dir = project.root / "training" / job
     job_dir.mkdir(parents=True, exist_ok=True)
+    project.build.mkdir(parents=True, exist_ok=True)  # train_report.yaml を書く（build/ の無いプロジェクトでも）
 
     # ジョブ一式（どのマシンでも動くよう、パスは環境変数で差し替えられる）
     tmpl = _args("$BASE_MODEL", "$DATASET_DIR", f"$DATASET_DIR/{modality.name}", "$OUTPUT_DIR", args, tag)
@@ -186,7 +187,10 @@ def run(project: Project, args, result: SkillResult) -> None:
         rc = subprocess.call(["bash", str(script)], env=env)
         report["exit_code"] = rc
         if rc != 0:
-            result.fail(f"学習が失敗しました（exit {rc}）。ログを確認してください。")
+            result.fail(
+                f"学習が失敗しました（exit {rc}）。`urdf2vla diagnose --skill train_vla` で、ログから分かる事実（GPU のメモリ不足の行・"
+                "使った GPU とメモリなど）と原因の候補を確かめてから、設定を変えてやり直してください。"
+            )
         result.outputs["checkpoints"] = project.rel(job_dir / "checkpoints")
         last = _latest_checkpoint(job_dir / "checkpoints") if rc == 0 else None
         if last is not None:  # 学習が終わって GPU が空いたので、グリッパを開くかをすぐ確かめる（シミュレーションなし）
