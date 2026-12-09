@@ -105,6 +105,7 @@ GR00T の Skill はコンテナ urdf2vla-gr00t で動く（`bash docker/run.sh g
 | `arms.<i>.ee_link` | link 名。候補以外の link も指定できる（`urdf2vla show --project P robot_metadata` の `ee_candidates` が全候補）。存在しない名前は再質問される |
 | `grippers.<i>.open_position` | `lower` / `upper` |
 | `grippers.<i>.open_close` | `[開, 閉]` の関節角 [rad]（指の関節に可動範囲がない continuous のときだけ聞かれる） |
+| `grippers.0.max_opening` | 開き幅 [m]（configure_task が、指の可動量と指の衝突形状からの 2 つの推定が 10 % 以上違い、物体を除くときだけ聞く。実機の仕様・実測の値） |
 | `joints.<name>.role` | `fixed_at_reset`（reset 時の姿勢で保持）/ `passive`（駆動しない） |
 | `robot.default_pose` | `suggested`（IK の推奨姿勢）/ `keep` / `{関節名: 値, ...}` |
 
@@ -149,7 +150,7 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
 - コンテナが止まっている → `bash docker/run.sh`
 - タイムアウト（初回はシェーダのコンパイルで時間がかかる）→ `--timeout` を延ばして再実行
 - GLXBadFBConfig → `runtime.yaml` の `env` に `__NV_PRIME_RENDER_OFFLOAD: "1"`, `__GLX_VENDOR_LIBRARY_NAME: nvidia`
-- カメラの画角・台や物体の配置 → `project.yaml` の `overrides.cameras` / `overrides.task`
+- ユーザが画角・台や物体の配置を変えたいとき → `project.yaml` の `overrides.cameras` / `overrides.task`（検査の失敗を直すためには使わない。下の規則）
 - scripted 収集の把持の高さ・速度 → `overrides.teleop`
 - 検査の失敗（`camera_alive`・`grasp_hold`・`grasp_opening`・`ik_direction` など）→ まず `urdf2vla diagnose` を実行する。
   `data.diagnosis.recommended_fix` があり、その `requires_user_confirmation` が false のときだけ、`change` のとおりに直して
@@ -173,6 +174,9 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
 - `diagnose --llm` の `data.llm`（LLM の推測・未確認）は、決定的な診断と別の参考情報。それをもとに設定を変えない。
 - `status` の結果や各工程の `warnings` に「project.yaml の overrides.… が generated/… に入っていません」とあれば、
   設定を変えた後に、その設定を使う工程を再実行していない。書かれた工程から再実行する（設定は変えない）。
+  このとき `diagnose` の `status` は needs_check で、`recommended_fix` はその作り直しだけ。作り直した後に、もう一度 diagnose する。
+- `status` の `inputs_changed_after` は、最後に実行した後に project.yaml・answers.yaml が変わった工程。変えた値を使う工程からやり直す
+  （回答なら、`urdf2vla answer` の結果の `next`）。
 - 原因を確かめずに同じ工程をそのまま繰り返さない。収集（collect_dataset）をやり直すときは別の `--dataset` 名を使う
   （同じ名前だと既存の HDF5 に追記される）。
 

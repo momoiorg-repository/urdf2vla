@@ -164,8 +164,12 @@ def cmd_status(args) -> int:
             attention.append({"skill": r["skill"], "status": "error", "log": state[r["skill"]].get("log"),
                               "do": f"urdf2vla diagnose --project {project.root} --skill {r['skill']}"})
         elif r["status"] == "needs_input":
+            try:
+                resume = (json.loads((project.logs / f"latest_{r['skill']}.json").read_text()).get("next") or [r["skill"]])[0]
+            except (OSError, ValueError):
+                resume = r["skill"]
             attention.append({"skill": r["skill"], "status": "needs_input",
-                              "do": f"logs/latest_{r['skill']}.json の questions に `urdf2vla answer --project {project.root} key=value` で答え、{r['skill']} をやり直す"})
+                              "do": f"logs/latest_{r['skill']}.json の questions に `urdf2vla answer --project {project.root} key=value` で答え、{resume} からやり直す"})
     if attention:
         out["attention"] = attention
     try:  # 設定を変えた後に作り直していない生成物（V2.1）
@@ -176,6 +180,14 @@ def cmd_status(args) -> int:
         stale = []
     if stale:
         out["stale"] = stale
+    try:  # project.yaml・answers.yaml を、最後に実行した後に変えた工程（V2.1）。どの値が関係するかは分からないので、変えた値を使う工程からやり直す
+        from urdf2vla.diagnosis_evidence import inputs_changed
+
+        changed = inputs_changed(project)
+    except Exception:  # noqa: BLE001
+        changed = []
+    if changed:
+        out["inputs_changed_after"] = changed
     print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 
@@ -208,7 +220,8 @@ def cmd_answer(args) -> int:
     project.set_answers(values)
     result.outputs["answers"] = project.rel(project.root / "answers.yaml")
     result.data = {"recorded": values}
-    result.next = next_skills(project) or ["configure_robot"]
+    # 回答を取り込むのは、質問した工程の結果の next（例: 初期姿勢は configure_robot）。V2 までは質問した工程そのものを返していた
+    result.next = project.resume_after_answer(values) or next_skills(project) or ["configure_robot"]
     return _emit(result)
 
 

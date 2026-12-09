@@ -101,7 +101,7 @@ On a GPU with 44 GB or more, this fine-tunes GR00T N1.7 from `nvidia/GR00T-N1.7-
 
 ```bash
 urdf2vla evaluate_vla --project projects/tutorial_franka \
-  --model training/tutorial_franka_demos/checkpoints/checkpoint-10000 --episodes 20 --video
+  --model training/franka_demos/checkpoints/checkpoint-10000 --episodes 20 --video
 ```
 
 This starts the model in the GR00T container and lets it drive the robot in Isaac Sim, with a random object at a random

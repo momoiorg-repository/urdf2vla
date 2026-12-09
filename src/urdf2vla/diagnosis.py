@@ -299,12 +299,12 @@ def analyze_grasp(ctx: Ctx, facts: Facts, checks: list[dict], report_name: str) 
         if it < default_it:
             solver = _cand("solver_iterations_low", "物理の接触を解く反復回数が既定より少なく、指が物体にめり込む・滑る。", "supported", [f_it],
                            how_to_check="project.yaml の overrides.robot.asset.solver_position_iterations を見る。",
-                           fix=f"overrides.robot.asset.solver_position_iterations を既定（{default_it}）以上に戻す。", rerun_from="import_robot")
+                           fix=f"overrides.robot.asset.solver_position_iterations を既定（{default_it}）以上に戻す。", rerun_from="configure_robot")
         else:
             # 既定のままなら、反復回数を原因とする根拠は無い。修正としては出さず、他の候補をすべて否定した後の確かめ方だけを書く（V1・V2 は修正として勧めていた）
             solver = _cand("solver_iterations_low", "物理の接触を解く反復回数が足りず、指が物体にめり込む・滑る（既定のままで、根拠は無い）。", "unknown", [], [f_it],
                            how_to_check="反復回数は既定のままで、これを原因とする根拠は記録に無い。ほかの候補（開閉の向き・力の上限・指の衝突形状・物体の重さ）の確かめ方を先に行う。",
-                           fix="", rerun_from="import_robot")
+                           fix="", rerun_from="configure_robot")
         cands.append(solver)
     # (e) 指の衝突形状: URDF の指の link に <collision> が無いと、シミュレーションでは物体に触れない（形だけ見えて、すり抜ける）
     model = ctx.urdf_model() if not simready else None

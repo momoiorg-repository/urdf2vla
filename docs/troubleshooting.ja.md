@@ -17,8 +17,9 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 !!! tip "設定の変え方"
     `generated/` のファイルは編集しないでください（次に実行すると書き直されます）。変更は `project.yaml` の `overrides:`
     に（生成されたファイルと同じ構造で）書き、そのファイルを作る工程と、その後の工程を実行し直します。
-    `urdf2vla status` で、もう一度実行が必要な工程が分かります（設定を変えた後に作り直していない生成物は `stale` に出ます。
-    各工程の `warnings` にも出ます）。
+    `urdf2vla status` が手がかりになります。`overrides` の値が入っていない生成物は `stale` に（各工程の `warnings` にも）、
+    最後に実行した後に `project.yaml`・`answers.yaml` が変わった工程は `inputs_changed_after` に出ます。どの工程からやり直すかは
+    変えた値によります。その値を使う工程からやり直してください（回答なら、質問した工程の結果の `next` の工程）。
 
 ## 診断（`diagnose`）の読み方 {#diagnose}
 
@@ -38,6 +39,8 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 | `artifacts` | 直した後にやり直す工程、作り直すファイル、記録済みのデータの扱い |
 | `next_safe_action` | 次に安全な操作 |
 
+設定の変更が生成物に入っていない（`generated_config_stale`）ときは、`status` は `needs_check` で、`recommended_fix` は
+書かれた工程からの作り直しだけです（設定は変えない）。作り直した後に、もう一度 `diagnose` を実行してください。
 `recommended_fix` が `null` のときは、どの候補の直し方も試さずに、まず `checks` で確かめてください。
 確かめた結果をもとに直した後、もう一度 `diagnose` を実行すると、候補の支持が変わります。
 

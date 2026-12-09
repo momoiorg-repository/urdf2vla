@@ -233,6 +233,7 @@ urdf2vla launch_sim      --project projects/crx3ia
 | `arms.<i>.ee_link` | ロボットの手先の link | 手先になりうる link が複数あるとき（双腕は腕ごとに質問） |
 | `grippers.<i>.open_position` | `lower` / `upper` | 回転する指の関節で、開く向きが分からないとき |
 | `grippers.<i>.open_close` | `[開, 閉]` の角度 [rad] | 指の関節に可動範囲がないとき |
+| `grippers.0.max_opening` | 開き幅 [m]（グリッパの仕様か実測） | `configure_task`: 開き幅の 2 つの推定（指の可動量、指の衝突形状）が 10 % 以上違い、物体が除かれるとき |
 | `robot.gripper_joints` | 指の関節名のリスト | グリッパが自動で見つからないとき |
 | `robot.front_axis` | `+x` / `+y` / `-x` / `-y` | ロボットの正面が +x でないとき（+x を向くように回して置きます） |
 | `joints.<name>.role` | `fixed_at_reset` / `passive` | 腕でもグリッパでもない可動関節があるとき |

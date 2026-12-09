@@ -18,8 +18,10 @@ Each step also writes a report with the measured values behind every check: `bui
 !!! tip "Changing settings"
     Never edit files in `generated/` — they are rewritten on the next run. Put changes under `overrides:` in
     `project.yaml` (same structure as the generated file) and re-run the step that generates that file, then the steps
-    after it. `urdf2vla status` shows what needs to run again (generated files that miss a setting you changed are listed
-    under `stale`, and every step's `warnings` mention them too).
+    after it. `urdf2vla status` helps: generated files that miss an `overrides` value are listed under `stale` (every
+    step's `warnings` mention them too), and steps that ran before `project.yaml` or `answers.yaml` last changed are
+    listed under `inputs_changed_after`. Which of those steps must run again depends on the value you changed: redo from
+    the step that uses it (for an answer, the step named in `next` of the step that asked).
 
 ## Reading the diagnosis (`diagnose`) {#diagnose}
 
@@ -39,6 +41,8 @@ for and against it. It never changes anything. `data.diagnosis` has these fields
 | `artifacts` | The steps to redo after the fix, the files they regenerate, and what to do with data already recorded. |
 | `next_safe_action` | The next safe action. |
 
+If a setting you changed has not reached the generated files (`generated_config_stale`), `status` is `needs_check` and
+`recommended_fix` is only to regenerate from the step it names, changing no setting; diagnose again after that.
 When `recommended_fix` is `null`, don't try any candidate's fix: check first with `checks`. Once you have fixed what the
 check found, run `diagnose` again and the candidates' support changes accordingly.
 

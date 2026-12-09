@@ -308,3 +308,32 @@ def test_cli_withholds_setting_changes_from_log_patterns(tmp_path):
     fs = {f["id"]: f for f in json.loads(out.stdout)["data"]["findings"]}
     assert fs["camera_frozen"]["fix"] == "" and fs["camera_frozen"]["fix_withheld"]
     assert fs["container_down"]["fix"]
+
+
+def test_answer_resumes_where_the_answer_is_applied(tmp_path):
+    """V2.1: 初期姿勢の質問（import_robot）への回答は configure_robot が取り込む。answer の next はそこを示す（V2 は import_robot）。"""
+    import json
+
+    import yaml
+
+    from urdf2vla.project import Project
+
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "project.yaml").write_text(yaml.safe_dump({"name": "t", "robot": {"urdf": "r.urdf"}}))
+    (tmp_path / "state.json").write_text(json.dumps({"configure_robot": {"status": "ok"}, "import_robot": {"status": "needs_input"}}))
+    (tmp_path / "logs" / "latest_import_robot.json").write_text(json.dumps(
+        {"skill": "import_robot", "status": "needs_input", "questions": [{"key": "robot.default_pose", "prompt": "p"}], "next": ["configure_robot"]}))
+    p = Project(tmp_path)
+    assert p.resume_after_answer({"robot.default_pose": "suggested"}) == ["configure_robot"]
+    assert p.resume_after_answer({"something.else": 1}) == []
+
+
+def test_solver_fix_reruns_from_configure_robot(tmp_path):
+    """overrides.robot は configure_robot が generated/robot_config.yaml に入れるので、solver の直し方は configure_robot から。"""
+    from urdf2vla.diagnosis import _pipeline_index  # noqa: F401  (import check)
+    import re
+    from pathlib import Path
+
+    src = (Path(__file__).parents[1] / "src/urdf2vla/diagnosis.py").read_text()
+    block = src[src.index('"solver_iterations_low"'): src.index("cands.append(solver)")]
+    assert re.findall(r'rerun_from="(\w+)"', block) == ["configure_robot", "configure_robot"]

@@ -7,7 +7,7 @@
 | `urdf2vla doctor [--offline]` | マシンを検査する: GPU ドライバ、Docker と NVIDIA Container Toolkit、image とコンテナ、ディスク、NVIDIA のアセットサーバ。何も変更せず、問題ごとに直し方を示す |
 | `urdf2vla init DIR --urdf URDF` | URDF のプロジェクトを作る。`--from examples/<robot>/project.yaml` で例から作る |
 | `urdf2vla <工程> --project DIR [オプション]` | 工程を 1 つ実行する（下記）。`urdf2vla <工程> --help` でオプション一覧 |
-| `urdf2vla status --project DIR` | 各工程の最後の結果と、次に実行するもの。設定を変えた後に作り直していない生成物は `stale` に出る |
+| `urdf2vla status --project DIR` | 各工程の最後の結果と、次に実行するもの。`overrides` の値が入っていない生成物は `stale` に、最後に実行した後に `project.yaml`・`answers.yaml` が変わった工程は `inputs_changed_after` に出る |
 | `urdf2vla answer --project DIR key=value …` | 質問への回答を `answers.yaml` に記録する。値は YAML: `'robot.default_pose={j1: 0.0, j2: 0.3}'` |
 | `urdf2vla show --project DIR <名前>` | 生成されたファイルを表示する（例: `robot_metadata`, `robot_config`） |
 | `urdf2vla diagnose --project DIR [--llm]` | 最後に失敗した工程の原因の候補を、根拠の事実と確かめ方とともに示す（[読み方](troubleshooting.md#diagnose)）。何も変更しない。`--llm` でローカルの LLM の推測を足す（下の `runtime.yaml` の `llm`） |
@@ -60,7 +60,7 @@
 [Franka の CLI チュートリアル](tutorial.md)のコマンド順を参考に、必要な工程とオプションを選びます。
 
 - 終了コードが `0` のときは、結果の `next` で推奨される次の工程を確認します。
-- `2` のときは、`questions` を読んで入力を待ちます。`urdf2vla answer --project DIR key=value` で回答を保存し、その工程を再実行します。
+- `2` のときは、`questions` を読んで入力を待ちます。`urdf2vla answer --project DIR key=value` で回答を保存し、`answer` の結果の `next` の工程（回答を取り込む工程。`import_robot` が聞く初期姿勢なら `configure_robot`）から実行します。
 - `1` のときは、処理を止めて `errors` と `log` を確認します。`urdf2vla diagnose --project DIR` で直近の失敗を診断できます。
 
 ## `project.yaml`
@@ -105,7 +105,6 @@ overrides:                             # generated/ のファイルと同じ構�
 | `overrides.task.spawn_x` / `.spawn_y` | 腕の届く範囲から | エピソードで物体を置く範囲 |
 | `overrides.task.target.pos` | 物体を置く範囲の横 | 箱の位置 |
 | `overrides.task.success.container_margin` | 0.01 m | 物体が箱の縁からどれだけ内側にあれば成功か |
-| `overrides.task.language_instruction` | "pick up the red cube and place it on the green target" | VLA に渡すタスクの文 |
 | `overrides.task.episode_length_s` | 30 秒 | エピソードの時間切れ |
 | `overrides.task.render_fix` | false | カメラが止まるとき、step ごとに描画を 1 回増やす |
 | `overrides.teleop.pos_step` / `.rot_step` | 0.008 m / 0.04 rad | キー操作の 1 制御 step あたりの移動量 |
@@ -121,7 +120,7 @@ projects/<名前>/
   snapshots/        launch_sim・collect_dataset・evaluate_vla のカメラ画像
   datasets/         <名前>.hdf5 の記録、<名前>_gr00t/ の変換済みデータ
   training/         <job>/train.sh, <job>.tar.gz, <job>/checkpoints/
-  logs/             実行ごとのログと JSON の結果、latest_<工程>.json
+  logs/             実行ごとのログ。latest_<工程>.json は各工程の最後の結果（実行ごとに上書き）
   state.json        各工程の最後の状態
 ```
 

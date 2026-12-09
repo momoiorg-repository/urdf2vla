@@ -98,7 +98,7 @@ urdf2vla train_vla --project projects/tutorial_franka --dataset demos
 
 ```bash
 urdf2vla evaluate_vla --project projects/tutorial_franka \
-  --model training/tutorial_franka_demos/checkpoints/checkpoint-10000 --episodes 20 --video
+  --model training/franka_demos/checkpoints/checkpoint-10000 --episodes 20 --video
 ```
 
 GR00T のコンテナでモデルを起動し、Isaac Sim でロボットを動かします。毎回ランダムな物体・位置です。結果は

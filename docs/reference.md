@@ -7,7 +7,7 @@
 | `urdf2vla doctor [--offline]` | Check the machine: GPU driver, Docker and the NVIDIA Container Toolkit, images and containers, disk, NVIDIA's asset server. Changes nothing; each problem comes with its fix. |
 | `urdf2vla init DIR --urdf URDF` | Create a project for a URDF. `--from examples/<robot>/project.yaml` starts from an example instead. |
 | `urdf2vla <skill> --project DIR [options]` | Run one step (see below). `urdf2vla <skill> --help` lists its options. |
-| `urdf2vla status --project DIR` | Each step's last result and what to run next. Generated files that miss a setting you changed are listed under `stale`. |
+| `urdf2vla status --project DIR` | Each step's last result and what to run next. Generated files that miss an `overrides` value are listed under `stale`; steps that ran before `project.yaml` or `answers.yaml` last changed are listed under `inputs_changed_after`. |
 | `urdf2vla answer --project DIR key=value …` | Record answers to questions in `answers.yaml`. Values are YAML: `'robot.default_pose={j1: 0.0, j2: 0.3}'`. |
 | `urdf2vla show --project DIR <name>` | Print a generated file, e.g. `robot_metadata`, `robot_config`. |
 | `urdf2vla diagnose --project DIR [--llm]` | The last failed step's candidate causes, with the facts behind each and how to check them ([reading it](troubleshooting.md#diagnose)). Changes nothing. `--llm` adds a local LLM's guesses (`llm` in `runtime.yaml` below). |
@@ -61,7 +61,8 @@ Start with the command sequence in the [Franka CLI tutorial](tutorial.md), then 
 
 - On exit code `0`, read `next` from the result to find the suggested next steps.
 - On exit code `2`, read `questions` and pause for input. Save the answers with `urdf2vla answer --project DIR key=value`
-  and rerun the step.
+  and run the step named in the `next` of the result of `answer` (the step that applies the answer; for the starting-pose
+  question asked by `import_robot`, that is `configure_robot`).
 - On exit code `1`, stop and inspect `errors` and `log`. Use `urdf2vla diagnose --project DIR` to check the last failure.
 
 ## `project.yaml`
@@ -121,7 +122,7 @@ projects/<name>/
   snapshots/        camera images from launch_sim, collect_dataset and evaluate_vla
   datasets/         <name>.hdf5 recordings, <name>_gr00t/ converted data
   training/         <job>/train.sh, <job>.tar.gz, <job>/checkpoints/
-  logs/             one log and one JSON result per run; latest_<step>.json
+  logs/             one log per run; latest_<step>.json is each step's last result (overwritten on every run)
   state.json        the last status of every step
 ```
 
