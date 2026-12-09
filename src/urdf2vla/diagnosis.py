@@ -348,6 +348,11 @@ def analyze_ik_direction(ctx: Ctx, facts: Facts, checks: list[dict]) -> list[dic
     reversed_ = any(m is not None and m < 0 for m, _, _ in signs)
     offaxis = any(m is not None and o is not None and abs(o) > abs(m) for m, _, o in signs)
     short = any(m is not None and cmd and 0 <= m < cmd for m, cmd, _ in signs)
+    f_short = None
+    if short and not reversed_ and not offaxis:
+        f_short = facts.add("手先は指令の向きに動いたが、指令の距離より短い（移動 / 指令）",
+                            {c["name"]: round(m / cmd, 3) for c, (m, cmd, _) in zip(checks, signs) if m is not None and cmd},
+                            "computed: build/teleop_report.yaml の moved_along_m / commanded_m", "computed")
     cands = [_cand("ik_sign_or_axis", "teleop の指令の向き（軸・符号）と手先の動きが合っていない。",
                    "supported" if (reversed_ or offaxis) else "not_supported",
                    fids if (reversed_ or offaxis) else [], [] if (reversed_ or offaxis) else fids,
@@ -366,14 +371,19 @@ def analyze_ik_direction(ctx: Ctx, facts: Facts, checks: list[dict]) -> list[dic
             if any(not r["reachable"] for r in res.values()) or any(v >= STRAIGHT for v in straight):
                 reach_sup, reach_by = "supported", fids + [f_r]
             else:
-                reach_sup, reach_against = "not_supported", [f_r]
+                # ホストの IK で届いても、シミュレータの IK（差分 IK の一歩ずつの動き）が動き切れるとは限らないので、否定はしない
+                reach_sup, reach_by = "unknown", [f_short] if f_short else []
+                ctx.unknown.append("ホストの数値 IK では指令の先に届くが、シミュレータの IK が動き切れない理由（届く範囲の端・関節の可動範囲・特異姿勢）は、"
+                                   "記録からは区別できない。")
+        elif f_short:
+            reach_by = [f_short]
     elif reversed_:
         reach_sup = "not_supported"
     cands.append(_cand("near_reach_limit", "手先が腕の届く範囲の端（腕がほぼ伸び切った姿勢）にあり、指令した向きに動き切れない。", reach_sup, reach_by, reach_against,
                        how_to_check="`urdf2vla view` で作業の構えの姿勢と台の位置を見る。",
                        fix="台・物体を腕の内側へ寄せる（overrides.task）か、初期姿勢（robot.default_pose）を見直す。", rerun_from="configure_task"))
     if f_all and short and not reversed_ and reach_sup != "supported":
-        cands.append(_cand("joint_limit_or_singularity", "指令の向きに動くと関節の可動範囲の端・特異姿勢に近づく。", "unknown", [f_all], [],
+        cands.append(_cand("joint_limit_or_singularity", "指令の向きに動くと関節の可動範囲の端・特異姿勢に近づく。", "unknown", [f_short or f_all], [],
                            how_to_check="import_robot の報告の初期姿勢と各関節の可動範囲を比べる。", fix="初期姿勢を見直す（ユーザに確認）。",
                            rerun_from="configure_robot", ask_user=True))
     return cands
@@ -610,7 +620,8 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
                    how_to_check="HDF5 の /data の属性（state_names・action_names）と今の vla_interface を比べる。同じなら HDF5 の中身が壊れている。",
                    fix="属性も今の設定と違うなら、記録したときの設定に戻すか記録し直す。属性が今の設定と同じなら、そのデータセットは使わず記録し直す（別の --dataset 名）。",
                    rerun_from="collect_dataset")]
-        ctx.unknown.append("HDF5 の属性（記録時の state_names・action_names）はホストでは読んでいない（h5py が無い）。")
+        ctx.unknown.append("診断は HDF5 を開かない（ホストに h5py が無いことがある）ため、記録したときの属性（state_names・action_names）と"
+                           "今の設定が同じか（データの破損か、設定の変更か）は確かめていない。")
         return "convert_dataset.dimension_mismatch", c
     mk = re.search(r"object '([^']+)' doesn't exist", text)
     if mk:
