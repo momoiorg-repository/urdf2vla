@@ -56,8 +56,8 @@ def test_convert_precheck_problems(tmp_path):
 
 
 def test_import_limits_from_structured_data(tmp_path):
-    rows = [{"joint": "finger_joint", "value": -0.628, "limits_in_sim": [-0.628, 0.628], "urdf_limits": [-0.628, 0.628],
-             "distance_to_nearest_limit": 0.0, "value_from": "grippers.main.open"}]
+    rows = [{"joint": "finger_joint", "value_as_printed": -0.628, "limits_as_printed": [-0.628, 0.628], "configured_value": -0.628, "urdf_limits": [-0.628, 0.628],
+             "configured_distance_to_urdf_limit": 0.0, "value_from": "grippers.main.open"}]
     p = _project(tmp_path, "import_robot", ["初期姿勢の関節の値が、シミュレータの可動範囲の外と判定されました"], {"default_pose_out_of_limits": rows})
     (tmp_path / "generated").mkdir()
     (tmp_path / "generated" / "robot_config.yaml").write_text("grippers:\n- name: main\n  joints: [finger_joint]\n  open: {finger_joint: -0.628}\n  close: {finger_joint: 0.628}\n")

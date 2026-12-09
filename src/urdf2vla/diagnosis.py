@@ -484,17 +484,31 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
     m = re.findall(r"'([^']+)':\s*([-\d.eE+]+)\s+not in\s+\[([-\d.eE+]+),\s*([-\d.eE+]+)\]", text)
     data = ctx.last.data or {}
     if data.get("default_pose_out_of_limits"):  # V2 の import_robot が構造化して返した値
-        m = [(r["joint"], r["value"], r["limits_in_sim"][0], r["limits_in_sim"][1]) for r in data["default_pose_out_of_limits"]]
+        m = [(r["joint"], r.get("value_as_printed", r.get("value")), *(r.get("limits_as_printed") or r.get("limits_in_sim"))) for r in data["default_pose_out_of_limits"]]
         text += "\ndefault positions out of the limits"
     if m and "default positions out of the limits" in text:
         rc = ctx.robot_config()
         gj = {j for g in rc.get("grippers") or [] for j in g.get("joints") or []}
-        rows = {n: {"value": float(v), "lower": float(lo), "upper": float(hi), "gripper_joint": n in gj,
-                    "at_limit": min(abs(float(v) - float(lo)), abs(float(v) - float(hi))) <= 1e-6} for n, v, lo, hi in m}
-        f = facts.add("初期位置が可動範囲の外と判定された関節（値・下限・上限）", rows,
+        # Isaac Lab の文の値は小数 3 桁に丸めて表示される。限界ちょうどかは設定の値と URDF の限界で判定する（無ければ表示の値で、その旨を書く）
+        lims = rc.get("joint_limits") or {}
+        cfg_val = {}
+        for g in rc.get("grippers") or []:
+            cfg_val.update(g.get("open") or {})
+        for k, v in (rc.get("default_pose") or {}).items():
+            cfg_val.setdefault(k, v)
+        rows = {}
+        for n, v, lo, hi in m:
+            cv, ul = cfg_val.get(n), lims.get(n)
+            if cv is not None and ul and None not in ul[:2]:
+                dist, basis = min(abs(float(cv) - ul[0]), abs(float(cv) - ul[1])), "設定の値と URDF の限界"
+            else:
+                dist, basis = min(abs(float(v) - float(lo)), abs(float(v) - float(hi))), "Isaac Lab の表示（小数 3 桁）"
+            rows[n] = {"value_as_printed": float(v), "limits_as_printed": [float(lo), float(hi)], "configured_value": cv, "urdf_limits": ul,
+                       "gripper_joint": n in gj, "at_limit": dist <= 1e-6, "at_limit_basis": basis}
+        f = facts.add("初期位置が可動範囲の外と判定された関節（表示の値・範囲、設定の値、URDF の限界）", rows,
                       f"logs/latest_{ctx.skill}.json: " + ("data.default_pose_out_of_limits" if data.get("default_pose_out_of_limits") else "errors（Isaac Lab の ValueError）"))
         at_limit = all(r["at_limit"] for r in rows.values())
-        f_at = facts.add("どの値も限界との差が 1e-6 以下（限界ちょうどの値が、浮動小数の丸めで外と判定された）", at_limit, "computed: 値と下限・上限の差", "computed")
+        f_at = facts.add("どの関節も、限界との差が 1e-6 以下（限界ちょうどの値が、変換の丸めで外と判定された）", at_limit, "computed: 各関節の at_limit_basis の値と限界の差", "computed")
         grip = all(r["gripper_joint"] for r in rows.values())
         f_g = facts.add("該当する関節はすべてグリッパの関節", grip, "computed: generated/robot_config.yaml: grippers[].joints", "computed")
         g = (rc.get("grippers") or [{}])[0]

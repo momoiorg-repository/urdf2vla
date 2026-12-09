@@ -22,20 +22,24 @@ def _fail_default_out_of_limits(cfg: RobotConfig, message: str, result: SkillRes
     import re
 
     rows = []
+    # Isaac Lab の文は値を小数 3 桁で表示する。差は設定の値と URDF の限界から計算する
     for name, val, lo, hi in re.findall(r"'([^']+)': (-?[\d.eE+-]+) not in \[(-?[\d.eE+-]+), (-?[\d.eE+-]+)\]", message):
-        v, lo_f, hi_f = float(val), float(lo), float(hi)
         urdf = cfg.joint_limits.get(name)
-        src = next((f"grippers.{g.name}.open" for g in cfg.grippers if name in g.open), None) or (
-            "robot.default_pose" if name in (cfg.default_pose or {}) else "（グリッパの mimic の追従関節: 主の関節の開いた値から計算）")
-        rows.append({"joint": name, "value": v, "limits_in_sim": [lo_f, hi_f], "urdf_limits": list(urdf) if urdf else None,
-                     "distance_to_nearest_limit": round(min(abs(v - lo_f), abs(v - hi_f)), 6), "value_from": src})
-    at_limit = [r["joint"] for r in rows if r["distance_to_nearest_limit"] <= 1e-4]
+        g = next((g for g in cfg.grippers if name in g.open), None)
+        v_cfg = g.open[name] if g else (cfg.default_pose or {}).get(name)
+        src = f"grippers.{g.name}.open" if g else ("robot.default_pose" if name in (cfg.default_pose or {}) else "（グリッパの mimic の追従関節: 主の関節の開いた値から計算）")
+        dist = None
+        if v_cfg is not None and urdf and None not in urdf[:2]:
+            dist = round(min(abs(v_cfg - urdf[0]), abs(v_cfg - urdf[1])), 9) if urdf[0] <= v_cfg <= urdf[1] else -round(min(abs(v_cfg - urdf[0]), abs(v_cfg - urdf[1])), 9)
+        rows.append({"joint": name, "value_as_printed": float(val), "limits_as_printed": [float(lo), float(hi)], "configured_value": v_cfg,
+                     "urdf_limits": list(urdf) if urdf else None, "configured_distance_to_urdf_limit": dist, "value_from": src})
+    at_limit = [r["joint"] for r in rows if r["configured_distance_to_urdf_limit"] is not None and 0 <= r["configured_distance_to_urdf_limit"] <= 1e-6]
     result.data = {"default_pose_out_of_limits": rows}
     result.fail(
         "初期姿勢の関節の値が、シミュレータの可動範囲の外と判定されました（"
-        + ", ".join(f"{r['joint']}={r['value']} 範囲 {r['limits_in_sim']}" for r in rows[:4])
+        + ", ".join(f"{r['joint']}={r['value_as_printed']} 範囲 {r['limits_as_printed']}" for r in rows[:4])
         + (" ほか" if len(rows) > 4 else "") + "）。"
-        + (f"{len(at_limit)} 個は可動範囲の端ちょうど（差 0.1 mrad 以下）で、USD への変換の丸めで外に出た可能性があります。" if at_limit else "")
+        + (f"{len(at_limit)} 個は、設定の値が URDF の可動範囲の端ちょうど（差 1e-6 以下）で、USD への変換の丸めで外に出た可能性があります。" if at_limit else "")
         + "値は自動では変えていません。グリッパの開いた位置・初期姿勢を、可動範囲の少し内側にするか（ロボットの事実なのでユーザに確認）、"
         "`urdf2vla diagnose --skill import_robot` で候補を確かめてから configure_robot からやり直してください。"
     )
