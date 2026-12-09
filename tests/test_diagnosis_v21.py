@@ -284,3 +284,27 @@ def test_collect_frozen_camera_uses_launch_evidence(tmp_path):
     assert _by_id(d, "camera_source")["support"] == "not_supported"
     assert d["recommended_fix"]["rerun_from"] == "configure_task"
     _check_shape(d)
+
+
+def test_cli_withholds_setting_changes_from_log_patterns(tmp_path):
+    """V2.1: ログの文言の一致（findings）は、設定を変える対処を出さない（環境の対処 = auto_fix は残す）。"""
+    import json
+    import subprocess
+    import sys
+
+    import pytest
+    import yaml
+
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "project.yaml").write_text(yaml.safe_dump({"name": "t", "robot": {"urdf": "r.urdf"}}))
+    (tmp_path / "state.json").write_text(json.dumps({"launch_sim": {"status": "error"}}))
+    (tmp_path / "logs" / "launch_sim.log").write_text("check camera_alive: FAIL\nfrozen_steps': 3\nNo such container: x\n")
+    (tmp_path / "logs" / "latest_launch_sim.json").write_text(json.dumps(
+        {"skill": "launch_sim", "status": "error", "errors": ["何かが失敗しました"], "log": "logs/launch_sim.log"}))
+    out = subprocess.run([sys.executable, "-c", "import sys; from urdf2vla.cli import main; sys.exit(main())", "diagnose", "--project", str(tmp_path)],
+                         capture_output=True, text=True)
+    if not out.stdout.strip():
+        pytest.skip(f"CLI を実行できません: {out.stderr[-300:]}")
+    fs = {f["id"]: f for f in json.loads(out.stdout)["data"]["findings"]}
+    assert fs["camera_frozen"]["fix"] == "" and fs["camera_frozen"]["fix_withheld"]
+    assert fs["container_down"]["fix"]

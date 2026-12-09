@@ -241,6 +241,11 @@ def cmd_diagnose(args) -> int:
                      "observed": [], "candidates": [], "unknown": [f"構造化した診断を作れませんでした（{type(e).__name__}: {e}）。findings と log_tail を見てください。"],
                      "next_safe_action": {"action": "直さずに確かめる: エラー文とログの末尾をユーザに見せる。", "rerun_from": target, "then_rerun": [],
                                           "safe_to_rerun_when": "原因が分かるまで、同じ工程をそのまま繰り返さない。", "side_effects": ""}}
+    if diagnosis.get("candidates") is not None and diagnosis.get("status"):
+        # V2.1: 文言の一致だけでは原因を区別できないので、設定を変える対処（auto_fix でないもの）は findings に出さない。
+        # 直し方は data.diagnosis の recommended_fix だけ（環境の対処 = コンテナの起動・timeout・GLX は残す）
+        findings = [f if f.get("auto_fix") else {**f, "fix": "", "fix_withheld": "設定の変更は data.diagnosis の recommended_fix と checks を見てください。"}
+                    for f in findings]
     result.data = {"skill": target, "errors": last.errors, "findings": findings, "log_tail": log_tail[-3000:], "diagnosis": diagnosis}
     if getattr(args, "llm", False):  # 既定で無効。決定的な診断は変えず、LLM の推測（未確認）を別に足す
         from urdf2vla.llm import llm_config, run_llm
