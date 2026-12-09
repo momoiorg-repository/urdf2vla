@@ -152,10 +152,21 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
 - カメラの画角・台や物体の配置 → `project.yaml` の `overrides.cameras` / `overrides.task`
 - scripted 収集の把持の高さ・速度 → `overrides.teleop`
 - カメラ画像が step 間で更新されない（`camera_alive` 失敗）→ `overrides.task.render_fix: true`（制御周期が変わることを報告する）
-- `grasp_opening` / `grasp_hold` 失敗（指が物体にめり込む / 挟んだ物体が落ちる）→ `overrides.robot.asset.solver_position_iterations`
-  を 2 倍（32 → 64、上限 128）にして import_robot からやり直す（物理の計算が少し遅くなることを報告する）
+- `grasp_opening` / `grasp_hold` 失敗（指が物体にめり込む / 挟んだ物体が落ちる）→ まず `urdf2vla diagnose` を実行する。
+  `data.diagnosis.candidates` で support が supported の候補が `solver_iterations_low` だけのとき、または supported の候補が無く
+  他の候補（開閉の向き・指の力）が not_supported のときに限り、`overrides.robot.asset.solver_position_iterations` を 2 倍
+  （32 → 64、上限 128）にして import_robot からやり直す（物理の計算が少し遅くなることを報告する）。
+  開閉の向き（`open_close_inverted`）や指の力（`grip_force_low`）が supported なら、ロボットの事実なのでユーザに聞く
 - `first_frame_fresh` 失敗（エピソードの最初の画像が reset 前の場面）→ そのデータセットは使わず、collect_dataset を別の `--dataset` 名で記録し直し、
   それでも続くならユーザに報告する（環境を作った直後の描画の立ち上がりの問題）
+
+失敗したときの共通の手順:
+- `urdf2vla diagnose --project P` の `data.diagnosis` を読む。`observed` はログ・報告・設定に書かれた事実（出典つき）、
+  `candidates` は原因の候補（support: supported / unknown / not_supported と、支持する・しない事実の ID）、
+  `next_safe_action` は次に安全な操作（`rerun_from` からやり直す工程、`side_effects` データへの影響）。
+- ユーザには事実と候補を分けて伝える。not_supported の候補の直し方は勧めない。`fix_requires_user` が true の候補は自分で直さない。
+- 原因を確かめずに同じ工程をそのまま繰り返さない。収集（collect_dataset）をやり直すときは別の `--dataset` 名を使う
+  （同じ名前だと既存の HDF5 に追記される）。
 
 必ずユーザに聞く:
 - End Effector・制御関節・グリッパ関節・開閉の向き・初期姿勢・関節の役割

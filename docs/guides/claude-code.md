@@ -43,7 +43,7 @@ The skill keeps the agent to urdf2vla's own commands, so what it does is exactly
 | Run `urdf2vla doctor` when the environment looks wrong, and tell you the fix | Anything that needs `sudo`: updating the GPU driver, adding you to the `docker` group |
 | Retry with a longer timeout on the first, slow start of Isaac Sim | Changing joint gains, editing the URDF, adding a Docker mount |
 | Fix camera placement, the table layout or scripted-grasp heights through `project.yaml` overrides | Attaching or replacing the gripper with one from NVIDIA's asset library |
-| Raise the solver iterations when a grasp check fails | Anything it can't explain from the logs — it shows you the relevant log lines |
+| Raise the solver iterations when a grasp check fails and `diagnose` supports that cause | Anything it can't explain from the logs — it shows you the facts and the candidate causes from `diagnose` |
 
 It never invents values for your robot: when urdf2vla offers a suggestion (such as an IK starting pose), the agent shows
 it to you and waits for your answer. It also never edits the generated files directly — changes go through

@@ -24,10 +24,11 @@ FIX = {
     "joint_limits_hold": "グリッパの関節の可動範囲がシミュレーションで効いていません。URDF から変換したグリッパなら、"
     "SimReady のグリッパに付け替えてください（project.yaml の robot.gripper.simready、例: robotiq_2f_85。"
     "configure_robot からやり直す）。",
-    "grasp_hold": "物体を挟んでも保持できません。project.yaml の overrides.robot.asset.solver_position_iterations を増やして"
-    "（既定 32、SimReady は 64）import_robot からやり直してください。",
-    "grasp_opening": "指が物体にめり込んでいます。project.yaml の overrides.robot.asset.solver_position_iterations を増やして"
-    "（既定 32、SimReady は 64）import_robot からやり直してください。",
+    # 原因は 1 つではない（開閉の向きが逆・指の力の上限・solver の反復・物体の幅）。直し方は diagnose が設定の事実から候補として示す
+    "grasp_hold": "物体を挟んでも保持できません。原因の候補（開閉の向き・指の力の上限・solver の反復回数・物体の幅）を"
+    "`urdf2vla diagnose` で確かめてから直してください（候補ごとに直す場所とやり直す工程を示します）。",
+    "grasp_opening": "指が物体の幅まで閉じていない、または物体にめり込んでいます。原因の候補（開閉の向き・指の力の上限・"
+    "solver の反復回数）を `urdf2vla diagnose` で確かめてから直してください。",
 }
 
 
