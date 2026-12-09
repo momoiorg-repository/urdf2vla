@@ -165,7 +165,7 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
         "task": json.dumps(c.task.model_dump(mode="json")),
         "vla_interface": json.dumps(c.vla.model_dump(mode="json")),
     }
-    if path.exists():  # 既存のデモに足す前に、記録したときの設定と今の設定が同じかを調べる（シミュレータを起動する前に）
+    if path.exists():  # 既存のデモに足す前に、記録したときの設定と今の設定が同じかを調べる（シミュレーションの環境を作る前に。Isaac Sim のアプリは entry で既に起動している）
         from urdf2vla.dataset_compat import append_mismatch
 
         with h5py.File(path, "r") as h5r:
