@@ -119,4 +119,20 @@ With `--video`, every episode is saved in `build/eval_videos/` as the model sees
     simulator instead of a model. If the object lands in the bin, the data format, the actions and the connection all
     work — a quick check before you spend hours on training.
 
+## If a step fails {#if-a-step-fails}
+
+Every command prints a JSON result. `"status": "error"` means the step stopped; `needs_input` means it asks a question
+(answer it with `urdf2vla answer`, then run the step named in `next`). Two commands help, and neither changes anything:
+
+```bash
+urdf2vla status --project projects/tutorial_franka     # the failed step, the diagnose command to run, the next steps
+urdf2vla diagnose --project projects/tutorial_franka   # what was observed, candidate causes, how to check them
+```
+
+`status` also lists generated files that are out of date after you edited `project.yaml` (`stale`,
+`inputs_changed_after`). `diagnose` reads the records of all earlier steps. It shows each fact with its source, the
+candidate causes with the facts for and against them, what it cannot tell, and how to check without changing anything.
+It gives a `recommended_fix` only when the records support exactly one cause; otherwise, do the checks before you change
+a setting. See [Reading the diagnosis](troubleshooting.md#diagnose).
+
 To use the same workflow with your own URDF, start with [Simulate your own robot](guides/your-robot.md).

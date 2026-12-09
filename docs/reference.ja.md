@@ -4,7 +4,7 @@
 
 | コマンド | すること |
 |---|---|
-| `urdf2vla doctor [--offline]` | マシンを検査する: GPU ドライバ、Docker と NVIDIA Container Toolkit、image とコンテナ、ディスク、NVIDIA のアセットサーバ。何も変更せず、問題ごとに直し方を示す |
+| `urdf2vla doctor [--offline]` | マシンを検査する: GPU ドライバ、Docker と NVIDIA Container Toolkit、image とコンテナ、ディスク、NVIDIA のアセットサーバ、Hugging Face の GR00T のモデルへのアクセス。何も変更せず、問題ごとに直し方を示す。`--offline` はネットワークの 2 つの検査（アセットサーバと Hugging Face）を省く |
 | `urdf2vla init DIR --urdf URDF` | URDF のプロジェクトを作る。`--from examples/<robot>/project.yaml` で例から作る |
 | `urdf2vla <工程> --project DIR [オプション]` | 工程を 1 つ実行する（下記）。`urdf2vla <工程> --help` でオプション一覧 |
 | `urdf2vla status --project DIR` | 各工程の最後の結果と、次に実行するもの。`overrides` の値が入っていない生成物は `stale` に、最後に実行した後に `project.yaml`・`answers.yaml` が変わった工程は `inputs_changed_after` に出る |
@@ -56,7 +56,7 @@
 
 ## シェルスクリプトで自動化する {#automation}
 
-シェルスクリプトからも同じ CLI を呼び出せます。`urdf2vla skills --json` で工程の一覧と前提条件を確認できます。
+シェルスクリプトからも同じ CLI を呼び出せます。`urdf2vla skills --json` で工程の一覧と前提条件を確認できます。`pipeline` の最後の `generate_mimic` は任意の工程で、`collect_dataset` の代わりに使います（`evaluate_vla` の後に行う工程ではありません）。
 [Franka の CLI チュートリアル](tutorial.md)のコマンド順を参考に、必要な工程とオプションを選びます。
 
 - 終了コードが `0` のときは、結果の `next` で推奨される次の工程を確認します。

@@ -4,7 +4,7 @@
 
 | Command | What it does |
 |---|---|
-| `urdf2vla doctor [--offline]` | Check the machine: GPU driver, Docker and the NVIDIA Container Toolkit, images and containers, disk, NVIDIA's asset server. Changes nothing; each problem comes with its fix. |
+| `urdf2vla doctor [--offline]` | Check the machine: GPU driver, Docker and the NVIDIA Container Toolkit, images and containers, disk, NVIDIA's asset server, and access to the GR00T model on Hugging Face. Changes nothing; each problem comes with its fix. `--offline` skips the two network checks (asset server and Hugging Face). |
 | `urdf2vla init DIR --urdf URDF` | Create a project for a URDF. `--from examples/<robot>/project.yaml` starts from an example instead. |
 | `urdf2vla <skill> --project DIR [options]` | Run one step (see below). `urdf2vla <skill> --help` lists its options. |
 | `urdf2vla status --project DIR` | Each step's last result and what to run next. Generated files that miss an `overrides` value are listed under `stale`; steps that ran before `project.yaml` or `answers.yaml` last changed are listed under `inputs_changed_after`. |
@@ -56,7 +56,7 @@ Every step prints one JSON object and saves it in `logs/latest_<step>.json`:
 
 ## Automate with shell scripts {#automation}
 
-Run the same CLI steps from a shell script. Use `urdf2vla skills --json` to list the steps and their prerequisites.
+Run the same CLI steps from a shell script. Use `urdf2vla skills --json` to list the steps and their prerequisites. Its `pipeline` list ends with `generate_mimic`, which is optional and replaces `collect_dataset`; it is not a step after `evaluate_vla`.
 Start with the command sequence in the [Franka CLI tutorial](tutorial.md), then choose the steps and options you need.
 
 - On exit code `0`, read `next` from the result to find the suggested next steps.

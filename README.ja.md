@@ -12,7 +12,8 @@
 Isaac Sim や Omniverse、VLA の学習に先に詳しくならなくても、自分の腕で VLA 開発を始めたいロボット開発者のための
 ツールです。urdf2vla は URDF を検査済みの Pick & Place の環境として Isaac Sim に取り込み、デモを記録し、
 NVIDIA Isaac GR00T N1.7 を fine-tune して、シミュレーションでモデルを評価します。工程ごとに 1 つのコマンドで、
-各コマンドは自分の結果を検査し、URDF から分からないことだけを質問します。
+各コマンドは自分の結果を検査し、URDF から分からないことだけを質問します。工程が失敗したときは、`urdf2vla diagnose` が観察した事実・原因の候補・
+設定を変える前の確かめ方を示します。
 
 ## クイックスタート
 
@@ -24,7 +25,7 @@ Linux、NVIDIA の RTX GPU とドライバ 580 以降、NVIDIA Container Toolkit
 ```bash
 git clone https://github.com/momoiorg-repository/urdf2vla.git && cd urdf2vla
 uv venv .venv && uv pip install -e '.[view]' && source .venv/bin/activate
-bash docker/build.sh                # 初回だけ、1〜2 時間
+bash docker/build.sh                # 初回だけ。数十 GB をダウンロード（L40S で 13 + 4 分）
 bash docker/run.sh && bash docker/run.sh gr00t
 urdf2vla doctor                     # マシンを検査し、問題ごとに直し方を示す
 ```
