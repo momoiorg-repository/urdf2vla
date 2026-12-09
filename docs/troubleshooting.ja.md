@@ -119,7 +119,7 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 | `image_format` | 画像の形・型が違う（H×W×3 の uint8 でない）。記録し直す |
 | `empty` | フレームが 0 のデモがある。記録し直す |
 | `missing_key`, `frame_count`, 次元の違い | HDF5 の中身が今の設定（`vla_interface`・カメラ）と合わない。記録したときの設定に戻すか、記録し直す |
-| 形式の版（`urdf2vla_format`） | この版が読めない形式（古い版・新しい版の urdf2vla で記録）。記録した版で変換するか、記録し直す |
+| 形式の版（`urdf2vla_format`） | この版が読めない形式（古い版・新しい版の urdf2vla で記録）。記録した版で変換するか、記録し直す。`/data` の属性が欠けたファイルも版 1 と出るので、記録し直す前に、どの版で記録したかを確かめる |
 | 追記の拒否（`collect_dataset` の `append_mismatch`） | 同じ `--dataset` 名の HDF5 に、別の設定（タスク・カメラ・VLA の入出力・制御周期）で記録したデモがある。シミュレータを起動する前に止まり、ファイルは変えない。別の名前で記録する |
 | `gr00t_loader` | GR00T が変換したデータセットを読めなかった。`convert_dataset --force` をやり直し、続くなら `build/convert_report.yaml` を付けて報告してください |
 | `video_matches:<カメラ>` | エンコードした動画が記録した画像と違う。`convert_dataset --force` をやり直す |

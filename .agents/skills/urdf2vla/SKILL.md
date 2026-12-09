@@ -140,7 +140,7 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
   `robot.effort_limits` で指のトルクを下げる。
 - 双腕のグリッパ関節が自動検出されないときは `robot.gripper_joints` に両手分を書く。連続回転の指なら
   `robot.gripper_open_close` に `[[開, 閉], [開, 閉]]` を書く（例は `examples/dual_scorpion/project.yaml`）。
-- Isaac Lab 2.x 版で記録したデータ（HDF5 の urdf2vla_format 1）は convert_dataset が拒否する。記録し直す。
+- Isaac Lab 2.x 版で記録したデータ（HDF5 の urdf2vla_format 1）は convert_dataset が拒否する。ユーザに伝え、記録し直すかを聞く（HDF5 の /data の属性が欠けたファイルも同じ文で拒否されるので、記録した版をユーザと確かめる）。
 
 ## 自動で直してよい範囲 / ユーザに聞く範囲
 
@@ -159,8 +159,8 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
   データを記録し直す直し方（collect_dataset・generate_mimic）は、記録済みのデータを直せないかを先にユーザと確かめる。
   `recommended_fix` が null（`status` が needs_check / unknown）なら設定を変えない。`checks` の確かめ方をユーザに示す。
   solver の反復回数（`overrides.robot.asset.solver_position_iterations`）は、診断がそれを推奨したとき（ユーザが既定より下げていたとき）以外は変えない
-- `first_frame_fresh` 失敗（エピソードの最初の画像が reset 前の場面）→ そのデータセットは使わず、collect_dataset を別の `--dataset` 名で記録し直し、
-  それでも続くならユーザに報告する（環境を作った直後の描画の立ち上がりの問題）
+- `first_frame_fresh` 失敗（エピソードの最初の画像が reset 前の場面）→ そのデータセットは使わないことをユーザに伝え、同意を得てから
+  collect_dataset を別の `--dataset` 名で記録し直す。それでも続くならユーザに報告する（環境を作った直後の描画の立ち上がりの問題）
 
 失敗したときの共通の手順:
 - `urdf2vla diagnose --project P` の `data.diagnosis` を読む。
