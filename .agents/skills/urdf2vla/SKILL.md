@@ -153,8 +153,10 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
 - ユーザが画角・台や物体の配置を変えたいとき → `project.yaml` の `overrides.cameras` / `overrides.task`（検査の失敗を直すためには使わない。下の規則）
 - scripted 収集の把持の高さ・速度 → `overrides.teleop`
 - 検査の失敗（`camera_alive`・`grasp_hold`・`grasp_opening`・`ik_direction` など）→ まず `urdf2vla diagnose` を実行する。
-  `data.diagnosis.recommended_fix` があり、その `requires_user_confirmation` が false のときだけ、`change` のとおりに直して
-  `rerun_from` からやり直す（例: カメラ画像が止まり、描画の更新が原因と支持されたとき `overrides.task.render_fix: true`。制御周期が変わることを報告する）。
+  `data.diagnosis.recommended_fix` があっても自分では直さない（`requires_user_confirmation` が false でも同じ。見たことのない故障では
+  identified の診断でも原因が誤ることがある）。事実・候補・`recommended_fix`・`checks` をユーザに示し、ユーザが同意したら `change` のとおりに直して
+  `rerun_from` からやり直す（例: カメラ画像が止まり、描画の更新が原因と支持されたとき `overrides.task.render_fix: true`。制御周期が変わることを伝える）。
+  データを記録し直す直し方（collect_dataset・generate_mimic）は、記録済みのデータを直せないかを先にユーザと確かめる。
   `recommended_fix` が null（`status` が needs_check / unknown）なら設定を変えない。`checks` の確かめ方をユーザに示す。
   solver の反復回数（`overrides.robot.asset.solver_position_iterations`）は、診断がそれを推奨したとき（ユーザが既定より下げていたとき）以外は変えない
 - `first_frame_fresh` 失敗（エピソードの最初の画像が reset 前の場面）→ そのデータセットは使わず、collect_dataset を別の `--dataset` 名で記録し直し、
@@ -170,7 +172,7 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
   - `recommended_fix` は、区別する事実で支持された候補が 1 つだけのときの直し方（それ以外は null）
   - `artifacts` は直した後に作り直すファイルと、記録済みのデータの扱い。`next_safe_action` は次に安全な操作
 - ユーザには事実と候補を分けて伝える。`recommended_fix` が null のときは、どれかの候補の直し方を勧めず、確かめ方を示す。
-  `requires_user_confirmation`（候補では `fix_requires_user`）が true なら自分で直さない。
+  直し方は、`requires_user_confirmation`（候補では `fix_requires_user`）の値に関わらず、ユーザが同意してから当てる。
 - `diagnose --llm` の `data.llm`（LLM の推測・未確認）は、決定的な診断と別の参考情報。それをもとに設定を変えない。
 - `status` の結果や各工程の `warnings` に「project.yaml の overrides.… が generated/… に入っていません」とあれば、
   設定を変えた後に、その設定を使う工程を再実行していない。書かれた工程から再実行する（設定は変えない）。

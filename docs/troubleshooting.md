@@ -46,6 +46,11 @@ If a setting you changed has not reached the generated files (`generated_config_
 When `recommended_fix` is `null`, don't try any candidate's fix: check first with `checks`. Once you have fixed what the
 check found, run `diagnose` again and the candidates' support changes accordingly.
 
+`identified` means the records support one of the causes `diagnose` knows about, not that the cause is certain. On a
+fault it has not seen, that cause can be wrong.
+Before you apply `recommended_fix`, check the facts it cites; for a fix that re-records data, first check whether the
+recorded data can be repaired.
+
 ## By symptom
 
 ### The gripper closes but the object slips out or falls
