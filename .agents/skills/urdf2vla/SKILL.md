@@ -151,20 +151,28 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
 - GLXBadFBConfig → `runtime.yaml` の `env` に `__NV_PRIME_RENDER_OFFLOAD: "1"`, `__GLX_VENDOR_LIBRARY_NAME: nvidia`
 - カメラの画角・台や物体の配置 → `project.yaml` の `overrides.cameras` / `overrides.task`
 - scripted 収集の把持の高さ・速度 → `overrides.teleop`
-- カメラ画像が step 間で更新されない（`camera_alive` 失敗）→ `overrides.task.render_fix: true`（制御周期が変わることを報告する）
-- `grasp_opening` / `grasp_hold` 失敗（指が物体にめり込む / 挟んだ物体が落ちる）→ まず `urdf2vla diagnose` を実行する。
-  `data.diagnosis.candidates` で support が supported の候補が `solver_iterations_low` だけのとき、または supported の候補が無く
-  他の候補（開閉の向き・指の力）が not_supported のときに限り、`overrides.robot.asset.solver_position_iterations` を 2 倍
-  （32 → 64、上限 128）にして import_robot からやり直す（物理の計算が少し遅くなることを報告する）。
-  開閉の向き（`open_close_inverted`）や指の力（`grip_force_low`）が supported なら、ロボットの事実なのでユーザに聞く
+- 検査の失敗（`camera_alive`・`grasp_hold`・`grasp_opening`・`ik_direction` など）→ まず `urdf2vla diagnose` を実行する。
+  `data.diagnosis.recommended_fix` があり、その `requires_user_confirmation` が false のときだけ、`change` のとおりに直して
+  `rerun_from` からやり直す（例: カメラ画像が止まり、描画の更新が原因と支持されたとき `overrides.task.render_fix: true`。制御周期が変わることを報告する）。
+  `recommended_fix` が null（`status` が needs_check / unknown）なら設定を変えない。`checks` の確かめ方をユーザに示す。
+  solver の反復回数（`overrides.robot.asset.solver_position_iterations`）は、診断がそれを推奨したとき（ユーザが既定より下げていたとき）以外は変えない
 - `first_frame_fresh` 失敗（エピソードの最初の画像が reset 前の場面）→ そのデータセットは使わず、collect_dataset を別の `--dataset` 名で記録し直し、
   それでも続くならユーザに報告する（環境を作った直後の描画の立ち上がりの問題）
 
 失敗したときの共通の手順:
-- `urdf2vla diagnose --project P` の `data.diagnosis` を読む。`observed` はログ・報告・設定に書かれた事実（出典つき）、
-  `candidates` は原因の候補（support: supported / unknown / not_supported と、支持する・しない事実の ID）、
-  `next_safe_action` は次に安全な操作（`rerun_from` からやり直す工程、`side_effects` データへの影響）。
-- ユーザには事実と候補を分けて伝える。not_supported の候補の直し方は勧めない。`fix_requires_user` が true の候補は自分で直さない。
+- `urdf2vla diagnose --project P` の `data.diagnosis` を読む。
+  - `status`: identified（原因が 1 つに決まった）/ needs_check（確かめることがある）/ unknown（記録から候補を出せない）
+  - `observed` はログ・報告・設定・前の工程の警告から集めた事実（ID と出典つき。computed は記録から計算した値）
+  - `candidates` は原因の候補（support: supported / unknown / not_supported と、支持する・しない事実の ID）。
+    直し方（`fix`）は supported の候補にだけ書かれる
+  - `checks` は候補ごとの確かめ方、`unknown` は記録からは分からないこと
+  - `recommended_fix` は、区別する事実で支持された候補が 1 つだけのときの直し方（それ以外は null）
+  - `artifacts` は直した後に作り直すファイルと、記録済みのデータの扱い。`next_safe_action` は次に安全な操作
+- ユーザには事実と候補を分けて伝える。`recommended_fix` が null のときは、どれかの候補の直し方を勧めず、確かめ方を示す。
+  `requires_user_confirmation`（候補では `fix_requires_user`）が true なら自分で直さない。
+- `diagnose --llm` の `data.llm`（LLM の推測・未確認）は、決定的な診断と別の参考情報。それをもとに設定を変えない。
+- `status` の結果や各工程の `warnings` に「project.yaml の overrides.… が generated/… に入っていません」とあれば、
+  設定を変えた後に、その設定を使う工程を再実行していない。書かれた工程から再実行する（設定は変えない）。
 - 原因を確かめずに同じ工程をそのまま繰り返さない。収集（collect_dataset）をやり直すときは別の `--dataset` 名を使う
   （同じ名前だと既存の HDF5 に追記される）。
 

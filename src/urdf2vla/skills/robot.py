@@ -542,6 +542,28 @@ def _clip(model: UrdfModel, joint: str, value: float) -> float:
     return round(value, 6)
 
 
+def _finger_separation_side(model: UrdfModel, leader: str, leader_open: float, name: str, lo: float, hi: float) -> tuple[float, float] | None:
+    """mimic なしの直動の指: leader を開いた位置にしたとき、この指の限界のどちらで指どうしが離れるか（指の link の原点どうしの距離）。
+    (開, 閉) を返す。差が 0.1 mm 未満なら決めない（None）。PiPER のように片方の指の可動範囲が負のときに、両方を upper にしない（V2.1）。"""
+    from urdf2vla.urdf import analysis as A
+
+    j, lj = model.joints[name], model.joints[leader]
+    if j.type != "prismatic" or lj.type != "prismatic" or lo == hi:
+        return None
+    base = lj.parent
+
+    def dist(v: float) -> float:
+        q = {leader: leader_open, name: v}
+        a = A.relative_transform(model, base, lj.child, q).pos
+        b = A.relative_transform(model, base, j.child, q).pos
+        return sum((x - y) ** 2 for x, y in zip(a, b)) ** 0.5
+
+    d_lo, d_hi = dist(lo), dist(hi)
+    if abs(d_hi - d_lo) < 1e-4:
+        return None
+    return (hi, lo) if d_hi > d_lo else (lo, hi)
+
+
 def _gripper_config(model: UrdfModel, g, idx: int, arm_name: str, side: str, open_close: list | None = None) -> GripperConfig:
     leader = model.joints[g.leader]
     lo, hi = leader.lower or 0.0, leader.upper or 0.0
@@ -557,10 +579,13 @@ def _gripper_config(model: UrdfModel, g, idx: int, arm_name: str, side: str, ope
             o, c = mult * open_v + off, mult * close_v + off
         elif open_close is not None:
             o, c = open_v, close_v
-        else:  # mimic なしの指は leader と同じ側の限界を使う
+        else:  # mimic なしの指: leader を開いたとき、leader の指から離れる側の限界を開とする（URDF の順運動学。決められなければ leader と同じ側）
             j = model.joints[name]
             jlo, jhi = j.lower or 0.0, j.upper or 0.0
             o, c = (jhi, jlo) if side == "upper" else (jlo, jhi)
+            sep = _finger_separation_side(model, g.leader, open_v, name, jlo, jhi)
+            if sep is not None:
+                o, c = sep
         opened[name] = _clip(model, name, o)
         closed[name] = _clip(model, name, c)
     return GripperConfig(

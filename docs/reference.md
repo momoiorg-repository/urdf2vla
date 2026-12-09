@@ -7,10 +7,10 @@
 | `urdf2vla doctor [--offline]` | Check the machine: GPU driver, Docker and the NVIDIA Container Toolkit, images and containers, disk, NVIDIA's asset server. Changes nothing; each problem comes with its fix. |
 | `urdf2vla init DIR --urdf URDF` | Create a project for a URDF. `--from examples/<robot>/project.yaml` starts from an example instead. |
 | `urdf2vla <skill> --project DIR [options]` | Run one step (see below). `urdf2vla <skill> --help` lists its options. |
-| `urdf2vla status --project DIR` | Each step's last result and what to run next. |
+| `urdf2vla status --project DIR` | Each step's last result and what to run next. Generated files that miss a setting you changed are listed under `stale`. |
 | `urdf2vla answer --project DIR key=value …` | Record answers to questions in `answers.yaml`. Values are YAML: `'robot.default_pose={j1: 0.0, j2: 0.3}'`. |
 | `urdf2vla show --project DIR <name>` | Print a generated file, e.g. `robot_metadata`, `robot_config`. |
-| `urdf2vla diagnose --project DIR` | Match the last failed step's log against known problems. |
+| `urdf2vla diagnose --project DIR [--llm]` | The last failed step's candidate causes, with the facts behind each and how to check them ([reading it](troubleshooting.md#diagnose)). Changes nothing. `--llm` adds a local LLM's guesses (`llm` in `runtime.yaml` below). |
 | `urdf2vla view --project DIR [--port 8080]` | The [browser viewer](guides/view.md). Needs `.[view]`. |
 | `urdf2vla teleop-keys [--port 50555]` | Send terminal key presses to `collect_dataset --device socket`. |
 | `urdf2vla skills [--json]` | The steps with their inputs, outputs and prerequisites (machine-readable with `--json`). |
@@ -101,7 +101,7 @@ Frequently used overrides:
 
 | Key | Default | Effect |
 |---|---|---|
-| `overrides.robot.asset.solver_position_iterations` | 32 (64 with a SimReady gripper) | Contact accuracy; raise when fingers sink into objects |
+| `overrides.robot.asset.solver_position_iterations` | 32 (64 with a SimReady gripper) | Contact accuracy. Don't lower it below the default; raise it only when `diagnose` supports that |
 | `overrides.task.instruction` | "put the {object} in the {target}" | The instruction; `{object}` and `{target}` become the episode's object and the container |
 | `overrides.task.spawn_x` / `.spawn_y` | from the arm's reach | Where an episode puts its object |
 | `overrides.task.target.pos` | beside the spawn area | Where the bin stands |
@@ -137,6 +137,15 @@ Where the steps run. The defaults match `docker/build.sh` and `docker/run.sh`.
 | `mounts` | the repository at `/workspace/urdf2vla` | Host folders visible in the containers |
 | `env` | — | Extra environment variables |
 | `gr00t.container` / `gr00t.image` | `urdf2vla-gr00t` / `urdf2vla/gr00t:23ace64` | The GR00T container |
+| `llm.url` / `llm.model` | — | The local LLM for `diagnose --llm` (Ollama or an OpenAI-compatible API). The environment variables `URDF2VLA_LLM_URL` and `URDF2VLA_LLM_MODEL` take precedence |
+| `llm.api` | `ollama` | `ollama` (`/api/generate`) or `openai` (`/v1/chat/completions`) |
+| `llm.allow_remote` | `false` | Whether the diagnosis may be sent to a URL that is neither this machine nor a private address. By default it is not |
+| `llm.options` | `{temperature: 0, seed: 0, num_ctx: 16384}` | Generation settings passed to the LLM |
+
+`urdf2vla diagnose --llm` passes the diagnosis facts (with their IDs) to the LLM and adds to `data.llm`, labelled as the
+LLM's unconfirmed guess, only the hypotheses that cite fact IDs. The deterministic diagnosis (`data.diagnosis`) is not
+changed. The LLM runs no commands and writes no files. It is off by default (only with `--llm`). Ollama is asked to
+unload the model from the GPU after answering.
 
 ## Checks
 

@@ -242,6 +242,10 @@ def cmd_diagnose(args) -> int:
                      "next_safe_action": {"action": "直さずに確かめる: エラー文とログの末尾をユーザに見せる。", "rerun_from": target, "then_rerun": [],
                                           "safe_to_rerun_when": "原因が分かるまで、同じ工程をそのまま繰り返さない。", "side_effects": ""}}
     result.data = {"skill": target, "errors": last.errors, "findings": findings, "log_tail": log_tail[-3000:], "diagnosis": diagnosis}
+    if getattr(args, "llm", False):  # 既定で無効。決定的な診断は変えず、LLM の推測（未確認）を別に足す
+        from urdf2vla.llm import llm_config, run_llm
+
+        result.data["llm"] = run_llm(diagnosis, llm_config())
     return _emit(result)
 
 
@@ -368,6 +372,8 @@ def build_parser() -> argparse.ArgumentParser:
             s.add_argument("file", help="robot_metadata / robot_config / task / cameras ...")
         if name == "diagnose":
             s.add_argument("--skill")
+            s.add_argument("--llm", action="store_true",
+                           help="ローカルの LLM に事実を渡し、根拠を引用した仮説を data.llm に足す（既定で無効。runtime.yaml の llm: か URDF2VLA_LLM_URL・URDF2VLA_LLM_MODEL）")
 
     s = sub.add_parser("doctor", help="実行環境を検査する（GPU ドライバ、Docker、image・コンテナ、ディスク、アセットサーバ）。最初と、環境がおかしいときに")
     s.add_argument("--offline", action="store_true", help="アセットサーバに届くかは調べない")

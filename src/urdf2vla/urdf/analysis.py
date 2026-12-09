@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+import math
+
 import re
 
 from urdf2vla.schema.robot import (
@@ -177,7 +179,8 @@ def find_grippers(model: UrdfModel, art_root: str, forced: list[str] | None = No
     else:
         gjoints = [j for j in model.movable_joints if _is_gripper_joint(model, j, art_root, mimic_related)]
         wrists = carried_fingers(model, gjoints)
-        gjoints = [j for j in gjoints if j.name not in wrists]
+        rolls = wrist_rolls(model, gjoints)
+        gjoints = [j for j in gjoints if j.name not in wrists and j.name not in rolls]
     gnames = {j.name for j in gjoints}
 
     groups: dict[str, list[Joint]] = {}
@@ -246,6 +249,41 @@ def carried_fingers(model: UrdfModel, candidates: list[Joint]) -> dict[str, list
         tops = [n for n in below if not any(m in ancestors(n) for m in below if m != n)]
         if len(tops) >= 2:
             out[j.name] = sorted(tops)
+    return out
+
+
+ROLL_COS = math.cos(math.radians(30.0))  # 関節の軸と、その先の手先の向きのなす角がこれ以内なら「手先の向きの回りの回転」（手首の roll）
+
+
+def wrist_rolls(model: UrdfModel, candidates: list[Joint]) -> set[str]:
+    """グリッパ候補のうち、手首の roll（手先の向きの回りに回る関節で、その先に別の指の関節がある）もの（V2.1）。
+
+    名前（子 link が gripper_link など）で候補になった手首の関節を、指から外す。carried_fingers は先に指が 2 本以上ある
+    ものだけを外すので、動く顎が 1 つ（固定の顎に対して回る顎）のグリッパでは手首が残っていた。
+    指の関節は指の伸びる向きと直交する軸で動く（回転の指は指の付け根で曲がり、直動の指は開く向きに動く）。
+    手先の向きは、関節の子 link からいちばん遠い子孫の link（ツールのフレームや指先）への向き。"""
+    names = {j.name for j in candidates}
+    mimic = _mimic_groups(model)
+    out: set[str] = set()
+    for j in candidates:
+        if j.type not in ("revolute", "continuous"):
+            continue
+        below = [model.parent_joint(lk).name for lk in subtree_links(model, j.child)
+                 if lk != j.child and model.parent_joint(lk) is not None and model.parent_joint(lk).name in names]
+        if not [n for n in below if n not in mimic.get(j.name, {j.name})]:
+            continue
+        far, far_d = None, 0.0
+        for lk in subtree_links(model, j.child):
+            pos = relative_transform(model, j.child, lk).pos
+            d = math.sqrt(sum(v * v for v in pos))
+            if d > far_d:
+                far, far_d = pos, d
+        n_ax = math.sqrt(sum(v * v for v in j.axis))
+        if far is None or far_d < 1e-3 or n_ax < 1e-9:
+            continue
+        cos = abs(sum(a * b for a, b in zip(j.axis, far))) / (far_d * n_ax)
+        if cos >= ROLL_COS:
+            out.add(j.name)
     return out
 
 
