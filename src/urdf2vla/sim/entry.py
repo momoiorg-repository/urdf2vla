@@ -45,9 +45,15 @@ def main() -> None:
     from urdf2vla.result import SkillResult
     from urdf2vla.sim.preflight import CHECKS
 
+    from urdf2vla.project import ProjectError
+
     check = CHECKS.get(args.skill)
-    if check is not None:
-        project = Project(args.project)
+    try:
+        pre_project = Project(args.project) if check is not None else None
+    except ProjectError:
+        pre_project = None  # プロジェクトが読めないことは、工程の本体がいつもの文で報告する
+    if pre_project is not None:
+        project = pre_project
         result = SkillResult(skill=args.skill)
         if not check(project, args, result):
             result.data["stopped_before_simulator"] = True
