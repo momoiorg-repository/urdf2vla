@@ -176,6 +176,8 @@ def find_grippers(model: UrdfModel, art_root: str, forced: list[str] | None = No
         gjoints = [model.joints[n] for n in forced]
     else:
         gjoints = [j for j in model.movable_joints if _is_gripper_joint(model, j, art_root, mimic_related)]
+        wrists = carried_fingers(model, gjoints)
+        gjoints = [j for j in gjoints if j.name not in wrists]
     gnames = {j.name for j in gjoints}
 
     groups: dict[str, list[Joint]] = {}
@@ -202,6 +204,48 @@ def find_grippers(model: UrdfModel, art_root: str, forced: list[str] | None = No
                 mimic={n: [f.mimic.multiplier, f.mimic.offset] for n, f in followers.items()},
             )
         )
+    return out
+
+
+def _mimic_groups(model: UrdfModel) -> dict[str, set[str]]:
+    """mimic でつながった関節の集まり（関節名 → 同じ集まりの関節名）。"""
+    groups: dict[str, set[str]] = {}
+    for j in model.joints.values():
+        if j.mimic:
+            g = groups.get(j.name, {j.name}) | groups.get(j.mimic.joint, {j.mimic.joint})
+            for n in g:
+                groups[n] = g
+    return groups
+
+
+def carried_fingers(model: UrdfModel, candidates: list[Joint]) -> dict[str, list[str]]:
+    """グリッパ候補の関節のうち、その先に別々の指が 2 本以上付いているもの（= 指ではなく手首）と、その先の指。
+
+    名前（例: 子 link が gripper_link）でグリッパ候補になった手首の回転関節を、指から外すために使う。
+    1 本の指の中の関節（Robotiq の knuckle → inner finger のように 1 本の鎖に並ぶもの）や、
+    mimic で同じ動きをする関節は「別々の指」と数えない。"""
+    names = {j.name for j in candidates}
+    mimic = _mimic_groups(model)
+    out: dict[str, list[str]] = {}
+    for j in candidates:
+        below = [
+            model.parent_joint(l).name
+            for l in subtree_links(model, j.child)
+            if l != j.child and model.parent_joint(l) is not None and model.parent_joint(l).name in names
+        ]
+        below = [n for n in below if n not in mimic.get(j.name, {j.name})]
+
+        def ancestors(name: str) -> set[str]:
+            out_, pj = set(), model.parent_joint(model.joints[name].parent)
+            while pj is not None and pj.name != j.name:
+                out_.add(pj.name)
+                pj = model.parent_joint(pj.parent)
+            return out_
+
+        # 別々の枝の付け根にある指の関節（自分より上に候補が無いもの）が 2 つ以上
+        tops = [n for n in below if not any(m in ancestors(n) for m in below if m != n)]
+        if len(tops) >= 2:
+            out[j.name] = sorted(tops)
     return out
 
 
@@ -346,6 +390,47 @@ def collision_points(
                 pts = [(sx * hx, sy * hy, sz * hz) for sx in (-1, 1) for sy in (-1, 1) for sz in (-1, 1)]
             if pts:
                 out += [t.apply(p) for p in pts]
+    return out
+
+
+def finger_gap(
+    model: UrdfModel, joints: list[str], q: dict[str, float], mesh_paths: dict[str, str], mimic: dict[str, list[float]] | None = None,
+    leader: str | None = None,
+) -> float | None:
+    """指を q（mimic の follower は leader から計算）にしたときの、向かい合う 2 本の指の衝突形状のいちばん近い点どうしの、
+    開閉方向の距離 [m]（物体が入る幅）。指が 2 本の直動でないとき・衝突形状が読めないときは None。"""
+    from urdf2vla.urdf.kinematics import normalize
+
+    names = [j for j in joints if j in model.joints]
+    full = dict(q)
+    for f, (mul, off) in (mimic or {}).items():
+        if leader in full and f not in full:
+            full[f] = mul * full[leader] + off
+    tops = [j for j in names if not any(pj in names for pj in _ancestor_joints(model, j))]
+    if len(tops) != 2 or any(model.joints[j].type != "prismatic" for j in tops):
+        return None
+    mount = model.joints[tops[0]].parent
+    if model.joints[tops[1]].parent != mount:
+        return None
+    try:
+        axis = normalize(joint_axis_in(model, mount, model.joints[tops[0]]))
+    except ValueError:
+        return None
+    groups = []
+    for j in tops:
+        pts = collision_points(model, mount, subtree_links(model, model.joints[j].child), mesh_paths, full)
+        if not pts:
+            return None
+        groups.append([sum(a * b for a, b in zip(p, axis)) for p in pts])
+    a, b = sorted(groups, key=lambda g: sum(g) / len(g))
+    return round(min(b) - max(a), 4)
+
+
+def _ancestor_joints(model: UrdfModel, joint: str) -> list[str]:
+    out, pj = [], model.parent_joint(model.joints[joint].parent)
+    while pj is not None:
+        out.append(pj.name)
+        pj = model.parent_joint(pj.parent)
     return out
 
 
