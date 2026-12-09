@@ -83,3 +83,25 @@ def test_cli_keeps_v1_keys(tmp_path):
         pytest.skip(f"CLI を実行できません: {out.stderr[-300:]}")
     data = json.loads(out.stdout)["data"]
     assert {"skill", "errors", "findings", "log_tail", "diagnosis"} <= set(data)
+
+
+def test_convert_dimension_fact_reads_groups(tmp_path):
+    """V2 は vla_interface.yaml の state.names（無いキー）を読み、今の設定の次元を 0 と出していた（D の F10A・F10C）。"""
+    from pathlib import Path
+
+    p = _project(tmp_path, "convert_dataset", ["demo_0: state (120, 7) / action (120, 8) が vla_interface と合いません"])
+    (tmp_path / "generated").mkdir()
+    (tmp_path / "generated" / "vla_interface.yaml").write_text((Path(__file__).parent / "data" / "vla_interface_franka.yaml").read_text())
+    d = _diag(p, "convert_dataset")
+    fact = next(o for o in d["observed"] if o["fact"].startswith("今の設定の次元"))
+    assert fact["value"] == {"state_dim": 8, "action_dim": 8}
+    assert fact["value"]["state_dim"] != 0
+    assert "state.groups" in fact["source"]
+    _check_shape(d)
+
+
+def test_convert_dimension_without_config_is_unknown(tmp_path):
+    p = _project(tmp_path, "convert_dataset", ["demo_0: state (120, 7) / action (120, 8) が vla_interface と合いません"])
+    d = _diag(p, "convert_dataset")
+    assert not [o for o in d["observed"] if o["fact"].startswith("今の設定の次元")]  # 読めない値を 0 として出さない
+    assert any("vla_interface.yaml" in u for u in d["unknown"])

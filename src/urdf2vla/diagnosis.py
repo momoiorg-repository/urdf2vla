@@ -131,6 +131,23 @@ class Ctx:
             return None
 
 
+def vla_dims(ctx: "Ctx") -> tuple[int | None, int | None]:
+    """generated/vla_interface.yaml の状態・行動の次元（schema の VlaInterface で計算）。読めなければ (None, None) と unknown。
+    V2 は state.names を読んでいたが、ファイルの形は state.groups で、次元を常に 0 と出していた。"""
+    raw = ctx.yaml("generated/vla_interface.yaml")
+    if not raw:
+        ctx.unknown.append("generated/vla_interface.yaml が無いため、今の設定の次元は出せません。")
+        return None, None
+    try:
+        from urdf2vla.schema.vla import VlaInterface
+
+        v = VlaInterface.model_validate(raw)
+        return v.state.dimension, v.action.dimension
+    except Exception as e:  # noqa: BLE001
+        ctx.unknown.append(f"generated/vla_interface.yaml を schema で読めなかったため、今の設定の次元は出せません: {type(e).__name__}")
+        return None, None
+
+
 def failed_checks(report: dict) -> list[dict]:
     return [c for c in (report.get("checks") or []) if not c.get("ok")]
 
@@ -624,13 +641,13 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
     # convert_dataset: 状態・行動の次元
     md = re.search(r"(demo_\d+): state \((\d+), (\d+)\) / action \((\d+), (\d+)\) が vla_interface と合いません", text)
     if md:
-        vla = ctx.yaml("generated/vla_interface.yaml") or {}
-        exp_s = len(((vla.get("state") or {}).get("names")) or [])
-        exp_a = len(((vla.get("action") or {}).get("names")) or [])
+        exp_s, exp_a = vla_dims(ctx)
         f_d = facts.add("データの次元（デモ、状態、行動）", {"demo": md.group(1), "state_dim": int(md.group(3)), "action_dim": int(md.group(5))}, f"logs/latest_{ctx.skill}.json: errors")
-        f_e = facts.add("今の設定の次元（状態、行動）", {"state_dim": exp_s, "action_dim": exp_a}, "generated/vla_interface.yaml: state.names, action.names", "computed")
+        f_e = (facts.add("今の設定の次元（状態、行動）", {"state_dim": exp_s, "action_dim": exp_a},
+                         "computed: generated/vla_interface.yaml の state.groups・action.groups から schema（VlaInterface.dimension）で計算", "computed")
+               if exp_s is not None else None)
         c = [_cand("dataset_content_mismatch", "HDF5 の中身の次元が、記録に使った設定・今の設定と合わない（データの破損・編集、または設定の変更）。",
-                   "supported" if (exp_s, exp_a) != (int(md.group(3)), int(md.group(5))) else "unknown", [f_d, f_e], [],
+                   "supported" if exp_s is not None and (exp_s, exp_a) != (int(md.group(3)), int(md.group(5))) else "unknown", [f_d] + ([f_e] if f_e else []), [],
                    how_to_check="HDF5 の /data の属性（state_names・action_names）と今の vla_interface を比べる。同じなら HDF5 の中身が壊れている。",
                    fix="属性も今の設定と違うなら、記録したときの設定に戻すか記録し直す。属性が今の設定と同じなら、そのデータセットは使わず記録し直す（別の --dataset 名）。",
                    rerun_from="collect_dataset")]

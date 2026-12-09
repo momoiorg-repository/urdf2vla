@@ -9,6 +9,11 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 
+# HDF5 の形式の版（collect.py が data.attrs["urdf2vla_format"] に書く）と、この版の convert_dataset が読める版。
+# 1 = Isaac Lab 2.x 版（四元数 (w, x, y, z)）、2 = Isaac Lab 3.0 版。3 以上は、この版より新しい urdf2vla が書いた形式で、中身の意味を保証できない。
+DATASET_FORMAT = 2
+SUPPORTED_DATASET_FORMATS = (2,)
+
 # 追記してよいかを決める属性（collect.py が data.attrs に書くもの）
 APPEND_KEYS = ("urdf2vla_format", "robot_name", "fps", "render_fix", "state_names", "action_names", "cameras", "task",
                "vla_interface")  # fmt: skip

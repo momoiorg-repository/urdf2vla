@@ -25,12 +25,13 @@ import time
 
 import torch
 
+from urdf2vla.dataset_compat import DATASET_FORMAT  # HDF5 の urdf2vla_format（上の説明。値は dataset_compat に 1 か所）
 from urdf2vla.project import Project, dump_yaml
 from urdf2vla.result import SkillResult
 
 FROZEN_TOLERANCE = 0  # 腕が動いているのに画像が完全に同じだった step 数の許容
 REPLAY_TOLERANCE = 0.02  # ラベル再生時の arm 関節の追従誤差の許容 [rad]
-DATASET_FORMAT = 2  # HDF5 の urdf2vla_format（上の説明）
+
 STALE_FIRST_FRAME_RATIO = 4.0  # 最初の 2 フレームの差が、続くフレーム間の差の何倍を超えたら「reset 前の画像」とみなすか
 
 
@@ -154,32 +155,12 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
     num_demos = int(args.num_demos)
     max_attempts = int(args.max_attempts) or num_demos * 3
     path = project.root / "datasets" / f"{args.dataset}.hdf5"
-    cfg_attrs = {
-        "urdf2vla_format": DATASET_FORMAT,
-        "robot_name": c.robot.robot_name,
-        "fps": c.vla.control_hz,
-        "render_fix": c.task.render_fix,
-        "state_names": json.dumps(c.vla.state.names),
-        "action_names": json.dumps(c.vla.action.names),
-        "cameras": json.dumps({cam.name: cam.model_dump(mode="json") for cam in c.cameras.cameras}),
-        "task": json.dumps(c.task.model_dump(mode="json")),
-        "vla_interface": json.dumps(c.vla.model_dump(mode="json")),
-    }
-    if path.exists():  # 既存のデモに足す前に、記録したときの設定と今の設定が同じかを調べる（シミュレーションの環境を作る前に。Isaac Sim のアプリは entry で既に起動している）
-        from urdf2vla.dataset_compat import append_mismatch
+    from urdf2vla.sim.preflight import collect_append_check, dataset_attrs
 
-        with h5py.File(path, "r") as h5r:
-            d = h5r.get("data")
-            n_old = len([k for k in d.keys() if k.startswith("demo_")]) if d is not None else 0
-            mism = append_mismatch(dict(d.attrs), cfg_attrs) if n_old else []
-        if mism:
-            result.data = {"append_mismatch": mism, "existing_demos": n_old, "dataset": project.rel(path)}
-            result.fail(
-                f"{project.rel(path)} には別の設定で記録したデモが {n_old} 個あります（違う属性: {', '.join(m['key'] for m in mism)}）。"
-                "追記すると設定の違うデモが混ざるので、記録していません。新しい設定で記録するなら別の名前（--dataset <新しい名前>）を使うか、"
-                "古いファイルを別の場所へ移してください（違う項目は data.append_mismatch）。"
-            )
-            return
+    cfg_attrs = dataset_attrs(c)
+    # 追記の可否は sim/entry.py が Isaac Sim を起動する前にも調べる（preflight）。ここでは同じ判定をもう一度行う（local の実行や直接の呼び出しのため）
+    if not collect_append_check(project, args, result, c):
+        return
     env, env_id = make_env(c, "teleop")
     torch.manual_seed(int(args.seed))  # 環境の作成（Isaac Lab）が乱数の種を設定し直すので、その後で設定する
     view = SimView(env, c.robot, c.task, c.vla, project_root=project.root)

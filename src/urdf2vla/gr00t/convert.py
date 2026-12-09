@@ -86,18 +86,31 @@ def _open_source(project: Project, src: Path, h5, result: SkillResult):
     data = h5["data"]
     # 旧名（easyVLA）で記録したデータは easyvla_format を持つ
     fmt = int(data.attrs.get("urdf2vla_format", data.attrs.get("easyvla_format", 1)))
+    from urdf2vla.dataset_compat import SUPPORTED_DATASET_FORMATS
+
     if fmt < 2:
+        result.data = {"dataset_format": fmt, "supported_formats": list(SUPPORTED_DATASET_FORMATS)}
         result.fail(
             f"{project.rel(src)} は Isaac Lab 2.x 版の urdf2vla で記録したデータです（urdf2vla_format {fmt}、四元数の順序が違う）。"
             "Isaac Lab 3.0 版の collect_dataset で記録し直してください。"
+        )
+        return None
+    if fmt not in SUPPORTED_DATASET_FORMATS:
+        # V1・V2 は 2 未満だけを拒否し、新しい版の形式（3 以上）をそのまま変換していた
+        result.data = {"dataset_format": fmt, "supported_formats": list(SUPPORTED_DATASET_FORMATS)}
+        result.fail(
+            f"{project.rel(src)} の形式の版（urdf2vla_format {fmt}）は、この版の urdf2vla が読める版（{', '.join(map(str, SUPPORTED_DATASET_FORMATS))}）ではありません。"
+            "何も書き出していません。記録した urdf2vla の版で変換するか、この版の collect_dataset で記録し直してください。"
         )
         return None
     return VlaInterface.model_validate(json.loads(data.attrs["vla_interface"]))
 
 
 def _precheck(data, demos: list[str], vla, cameras: list[str], extra_keys: tuple[str, ...] = ()) -> list[dict]:
-    """変換する前に、すべての成功デモに必要なキー・次元・フレーム数があるかを調べる（何も書かないうちに止めるため）。
+    """変換する前に、すべての成功デモに必要なキー・次元・フレーム数・値の有限性・画像の形と型を調べる（何も書かないうちに止めるため）。
     問題ごとに {demo, problem, key, expected, actual} を返す。"""
+    import numpy as np
+
     problems = []
     for name in demos:
         g = data[name]
@@ -113,9 +126,28 @@ def _precheck(data, demos: list[str], vla, cameras: list[str], extra_keys: tuple
                              "actual": list(g["actions"].shape[1:])})
         if T is None:
             continue
+        if T == 0:
+            problems.append({"demo": name, "problem": "empty", "key": "actions", "expected": "1 step 以上", "actual": 0})
         for key in ("obs/state", *extra_keys, *(f"obs/images/{c}" for c in cameras)):
             if key in g and g[key].shape[0] != T:
                 problems.append({"demo": name, "problem": "frame_count", "key": key, "expected": T, "actual": g[key].shape[0]})
+        # 値の有限性（V1・V2 は見ていなかった。NaN・Inf はそのまま学習データに入る）
+        for key in ("obs/state", "actions", *extra_keys):
+            if key in g:
+                arr = np.asarray(g[key][()], dtype=np.float64)
+                bad = ~np.isfinite(arr)
+                if bad.any():
+                    idx = np.argwhere(bad)[0].tolist()
+                    problems.append({"demo": name, "problem": "non_finite", "key": key, "expected": "有限の値",
+                                     "actual": f"{int(bad.sum())} 個（最初: 位置 {idx}、値 {arr[tuple(idx)]}）"})
+        # 画像の形と型（collect は (T, H, W, 3) の uint8 で書く）。値は読まない
+        for c in cameras:
+            key = f"obs/images/{c}"
+            if key in g:
+                ds = g[key]
+                if len(ds.shape) != 4 or ds.shape[-1] != 3 or ds.dtype != np.uint8:
+                    problems.append({"demo": name, "problem": "image_format", "key": key, "expected": "(T, H, W, 3) uint8",
+                                     "actual": f"{tuple(ds.shape)} {ds.dtype}"})
     return problems
 
 

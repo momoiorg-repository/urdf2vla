@@ -50,7 +50,10 @@ def render_fix(env, task) -> None:
 
     物理を 1 step 余分に進めるので、記録と評価で同じ設定を使うこと（task.control_hz に反映済み）。
     """
-    if task.render_fix and env.sim.has_rtx_sensors():
+    from urdf2vla.sim.render import rtx_sensors_active
+
+    # Isaac Lab 3.0 の SimulationContext に has_rtx_sensors() は無い（V1・V2 はここで AttributeError で止まった）
+    if task.render_fix and rtx_sensors_active(env):
         env.sim.step(render=True)
         env.scene.update(dt=env.physics_dt)
         env.obs_buf = env.observation_manager.compute()
