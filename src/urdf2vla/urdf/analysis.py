@@ -7,7 +7,6 @@
 from __future__ import annotations
 
 import math
-
 import re
 
 from urdf2vla.schema.robot import (

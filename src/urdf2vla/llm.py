@@ -132,7 +132,7 @@ def build_prompt(diagnosis: dict) -> dict:
 
 def _post(url: str, payload: dict, timeout: float) -> dict:
     req = urllib.request.Request(url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as r:  # noqa: S310 - URL は is_local で確かめたもの（または allow_remote）
+    with urllib.request.urlopen(req, timeout=timeout) as r:  # URL は is_local で確かめたもの（または allow_remote）
         return json.loads(r.read().decode())
 
 
@@ -140,7 +140,7 @@ def _digest(cfg: dict) -> str | None:
     if cfg["api"] != "ollama":
         return None
     try:
-        with urllib.request.urlopen(cfg["url"].rstrip("/") + "/api/tags", timeout=10) as r:  # noqa: S310
+        with urllib.request.urlopen(cfg["url"].rstrip("/") + "/api/tags", timeout=10) as r:
             tags = json.loads(r.read().decode()).get("models") or []
     except (urllib.error.URLError, OSError, ValueError):
         return None

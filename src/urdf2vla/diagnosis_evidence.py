@@ -12,7 +12,6 @@ V2 の診断は、失敗した工程の記録だけを見ていた。ここで�
 
 from __future__ import annotations
 
-import math
 import re
 from typing import Any
 
