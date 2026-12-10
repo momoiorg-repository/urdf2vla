@@ -41,7 +41,7 @@ def test_unknown_argument_fails():
     [
         (None, "まだ始まっていません"),
         ("running: images", "セットアップ中（images）"),
-        ("rebooting: driver", "再起動しています"),
+        ("rebooting: driver", "再起動します（1 分以内）"),
         ("reboot needed: driver", "sudo reboot"),
         ("failed: cdi", "「cdi」で止まりました"),
         ("done", "セットアップ済み（/data/urdf2vla）"),
@@ -96,13 +96,16 @@ exit "$DOWNLOAD_EXIT"
     assert not Path((tmp_path / "download").read_text().strip()).exists()
 
 
+
 STUBS = {
     # modinfo: この kernel 用の module の版（MODINFO_VERSION）
     "modinfo": 'echo "${MODINFO_VERSION:-580.196.11}"',
-    # lsmod / rmmod / modprobe: $T/modules に読み込まれた module を 1 行ずつ。RMMOD_FAIL の module は外せない
-    "lsmod": 'echo "Module Size Used"; sed "s/$/ 1 0/" "$T/modules"',
-    "rmmod": 'echo "rmmod $1" >> "$T/calls"; [[ "$1" != "${RMMOD_FAIL:-}" ]] || exit 1; grep -vx "$1" "$T/modules" > "$T/m" || true; mv "$T/m" "$T/modules"',
-    "modprobe": 'echo "modprobe $1" >> "$T/calls"; echo "$1" >> "$T/modules"; [[ "$1" != nvidia ]] || echo new > "$T/kernel"',
+    # $T/sys/<module>/holders/<使う側>: /sys/module の代わり。使う側が残っている module は外せない（本物の rmmod と同じ）
+    "lsmod": 'echo "Module Size Used"; ls "$T/sys"',
+    "rmmod": 'echo "rmmod $1" >> "$T/calls"; [[ "$1" != "${RMMOD_FAIL:-}" ]] || exit 1; '
+    '[[ -z "$(ls -A "$T/sys/$1/holders")" ]] || { echo "rmmod: ERROR: Module $1 is in use by: $(ls "$T/sys/$1/holders")"; exit 1; }; '
+    'rm -rf "$T/sys/$1"; rm -f "$T"/sys/*/holders/"$1"',
+    "modprobe": 'echo "modprobe $1" >> "$T/calls"; mkdir -p "$T/sys/$1/holders"; [[ "$1" != nvidia ]] || echo new > "$T/kernel"',
     # nvidia-smi: 新しい module が読み込まれたら 580、それまでは userspace と合わずに失敗する
     "nvidia-smi": '[[ "$(cat "$T/kernel")" == new ]] && echo 580.196.11 || exit 9',
     "systemctl": 'echo "systemctl $*" >> "$T/calls"; [[ "$1" != is-active ]] || [[ "$3" == nvidia-persistenced ]]',
@@ -111,18 +114,23 @@ STUBS = {
 }
 
 
-def reload(tmp_path: Path, **env: str) -> tuple[int, list[str], str]:
+def reload(tmp_path: Path, holders: dict[str, list[str]] | None = None, **env: str) -> tuple[int, list[str], str]:
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     for name, body in STUBS.items():
         (bin_dir / name).write_text("#!/bin/bash\n" + body + "\n")
         (bin_dir / name).chmod(0o755)
-    (tmp_path / "modules").write_text("nvidia_uvm\nnvidia_drm\nnvidia_modeset\nnvidia\n")
+    if holders is None:  # Brev の L40S: gdrdrv（GDRCopy）が nvidia を使っている
+        holders = {"nvidia_uvm": [], "nvidia_drm": [], "nvidia_modeset": ["nvidia_drm"], "nvidia": ["nvidia_uvm", "nvidia_modeset", "gdrdrv"], "gdrdrv": []}
+    for module, users in holders.items():
+        (tmp_path / "sys" / module / "holders").mkdir(parents=True)
+        for user in users:
+            (tmp_path / "sys" / module / "holders" / user).touch()
     (tmp_path / "kernel").write_text("old\n")
     (tmp_path / "calls").write_text("")
     script = f"URDF2VLA_SETUP_SOURCE_ONLY=1 source {SCRIPT}; set +e; reload_driver; echo rc=$?"
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30, check=False,
-                       env={"PATH": f"{bin_dir}:/usr/bin:/bin", "T": str(tmp_path), **env})  # fmt: skip
+                       env={"PATH": f"{bin_dir}:/usr/bin:/bin", "T": str(tmp_path), "URDF2VLA_SYS_MODULE": str(tmp_path / "sys"), **env})  # fmt: skip
     rc = int(r.stdout.strip().splitlines()[-1].removeprefix("rc="))
     return rc, (tmp_path / "calls").read_text().splitlines(), r.stdout + r.stderr
 
@@ -131,15 +139,23 @@ def test_reload_driver_swaps_the_kernel_module_without_a_reboot(tmp_path: Path):
     rc, calls, out = reload(tmp_path)
     assert rc == 0, out
     removed = [c.split()[1] for c in calls if c.startswith("rmmod")]
-    assert removed == ["nvidia_uvm", "nvidia_drm", "nvidia_modeset", "nvidia"]  # 使う側から外す
+    assert removed == ["nvidia_uvm", "nvidia_drm", "nvidia_modeset", "gdrdrv", "nvidia"]  # 使う側から外す
     assert calls.index("systemctl stop nvidia-persistenced") < calls.index("rmmod nvidia_uvm")
-    assert calls.index("modprobe nvidia") < calls.index("systemctl start nvidia-persistenced")
+    assert calls.index("modprobe nvidia") < calls.index("modprobe gdrdrv") < calls.index("systemctl start nvidia-persistenced")
+    assert "一緒に外した module: gdrdrv" in out
+
+
+def test_reload_driver_without_extra_modules(tmp_path: Path):
+    rc, calls, out = reload(tmp_path, holders={"nvidia_uvm": [], "nvidia": ["nvidia_uvm"]})
+    assert rc == 0, out
+    assert [c for c in calls if c.startswith("rmmod")] == ["rmmod nvidia_uvm", "rmmod nvidia"]
+    assert "一緒に外した" not in out
 
 
 def test_reload_driver_gives_up_and_restarts_services_when_a_module_is_busy(tmp_path: Path):
-    rc, calls, out = reload(tmp_path, RMMOD_FAIL="nvidia_drm")
+    rc, calls, out = reload(tmp_path, RMMOD_FAIL="gdrdrv")
     assert rc == 1
-    assert not any(c.startswith("modprobe") for c in calls)
+    assert not any(c.startswith("modprobe nvidia") for c in calls)
     assert calls[-1] == "systemctl start nvidia-persistenced"
     assert "GPU を使っているもの" in out
 
