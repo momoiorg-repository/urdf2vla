@@ -83,6 +83,8 @@ def test_generate_mimic_streams_only_the_source_demos(tmp_path, capsys, monkeypa
     result = SkillResult(skill="generate_mimic")
     SKILLS["generate_mimic"].func(Project(tmp_path / "proj"), opts, result, logging.getLogger("test"))
     assert result.status == "ok", result.errors
+    progress = capsys.readouterr().err
+    assert "1/3" in progress and "3/3" in progress and "配信クライアント" in progress
     (src_name, src_extra, src_timeout), *rest = calls
     assert src_name == "mimic_source" and src_timeout is None
     assert src_extra[-4:] == ["--livestream", "1", "--public-ip", "203.0.113.5"]

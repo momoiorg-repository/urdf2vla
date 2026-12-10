@@ -10,6 +10,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from urdf2vla.project import Project
 from urdf2vla.registry import LIVESTREAM_ARGS, Arg, skill
 from urdf2vla.result import SkillResult
@@ -17,6 +19,12 @@ from urdf2vla.runtime.config import load_runtime
 from urdf2vla.runtime.dispatch import run_sim_skill
 from urdf2vla.schema.robot import RobotConfig
 from urdf2vla.schema.task import TaskConfig
+
+_PROGRESS = {  # 工程ごとに端末（stderr）に出す案内。結果の JSON は stdout
+    "mimic_source": "1/3 元のデモを記録しています",
+    "mimic_generate": "2/3 Mimic でデモを生成しています",
+    "collect_dataset": "3/3 生成したデモを画像付きで記録しています",
+}
 
 
 @skill(
@@ -70,6 +78,9 @@ def generate_mimic(project: Project, opts: dict, result: SkillResult, log) -> No
             extra = extra + ["--num-demos", str(n), "--max-attempts", str(n)]
         log.info("%s %s", name, " ".join(extra))
         sim_log = project.new_log(name)
+        print(f"[urdf2vla] generate_mimic: {_PROGRESS[name]}（ログ: {project.rel(sim_log)}）", file=sys.stderr, flush=True)
+        if name == "mimic_source" and stream:
+            print("[urdf2vla] Isaac Sim の起動に 30 秒〜1 分かかります。その後、配信クライアントで接続してください", file=sys.stderr, flush=True)
         # 人が配信を見ながら操作する工程は、終わるまで待つ（collect_dataset --livestream と同じ）
         step_timeout = None if name == "mimic_source" and stream else timeout
         r = run_sim_skill(sim, name, project, extra, sim_log, step_timeout)
