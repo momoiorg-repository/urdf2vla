@@ -104,6 +104,8 @@ task:
   container: klt_bin
 ```
 
+To try it with the Franka, start from the example that already has this task and a 60-second episode: `urdf2vla init projects/franka --from examples/franka/project_mimic.yaml`.
+
 ```bash
 # record the source demonstrations yourself: run `urdf2vla teleop-keys` in a second terminal
 urdf2vla generate_mimic --project projects/myrobot --source-device socket --source-demos 5 --trials 100

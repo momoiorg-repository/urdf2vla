@@ -1,0 +1,26 @@
+# urdf2vla の例: Franka で、キーボードのテレオペ + Isaac Lab Mimic でデータを増やす
+#   urdf2vla init projects/franka --from examples/franka/project_mimic.yaml
+# project.yaml との違いは 2 つだけ:
+#   - overrides.task.episode_length_s: 1 回の操作の時間の上限を 30 秒から 60 秒に（キーボードの操作は時間がかかる）
+#   - task: 物体をキューブ 1 つ、置き場所を箱（klt_bin）に（Mimic は「物体 1 つと容器」のタスクで使う）
+name: franka
+
+robot:
+  urdf: franka_description/robots/panda_arm_hand.urdf
+  # 手先が真下を向く標準の ready 姿勢。書かなければ import_robot が IK で推奨姿勢を提案する
+  default_pose: {panda_joint1: 0.0, panda_joint2: -0.7854, panda_joint3: 0.0, panda_joint4: -2.3562,
+                 panda_joint5: 0.0, panda_joint6: 1.5708, panda_joint7: 0.7854}
+
+cameras:
+  - preset: wrist   # DROID と同じ配置: 手先 + 左右の外部カメラ
+  - preset: left
+  - preset: right
+
+overrides:
+  robot: {}
+  task: {episode_length_s: 60}
+  cameras: {}
+
+task:
+  objects: [color_cube]
+  container: klt_bin

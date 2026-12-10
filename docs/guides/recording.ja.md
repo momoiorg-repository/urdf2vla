@@ -101,6 +101,8 @@ task:
   container: klt_bin
 ```
 
+Franka で試すなら、この設定と 60 秒の操作時間が入った例から作れます: `urdf2vla init projects/franka --from examples/franka/project_mimic.yaml`。
+
 ```bash
 # 元のデモを自分で記録する: 別の端末で `urdf2vla teleop-keys` を実行する
 urdf2vla generate_mimic --project projects/myrobot --source-device socket --source-demos 5 --trials 100
