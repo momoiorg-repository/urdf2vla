@@ -121,7 +121,7 @@ def reload(tmp_path: Path, **env: str) -> tuple[int, list[str], str]:
     (tmp_path / "kernel").write_text("old\n")
     (tmp_path / "calls").write_text("")
     script = f"URDF2VLA_SETUP_SOURCE_ONLY=1 source {SCRIPT}; set +e; reload_driver; echo rc=$?"
-    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30, check=False,
                        env={"PATH": f"{bin_dir}:/usr/bin:/bin", "T": str(tmp_path), **env})  # fmt: skip
     rc = int(r.stdout.strip().splitlines()[-1].removeprefix("rc="))
     return rc, (tmp_path / "calls").read_text().splitlines(), r.stdout + r.stderr
@@ -145,6 +145,6 @@ def test_reload_driver_gives_up_and_restarts_services_when_a_module_is_busy(tmp_
 
 
 def test_reload_driver_needs_the_new_module_for_this_kernel(tmp_path: Path):
-    rc, calls, out = reload(tmp_path, MODINFO_VERSION="570.172.08")
+    rc, calls, _ = reload(tmp_path, MODINFO_VERSION="570.172.08")
     assert rc == 1
     assert calls == []  # サービスも module も触らない
