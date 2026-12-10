@@ -175,7 +175,6 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
 - ユーザには事実と候補を分けて伝える。`recommended_fix` が null のときは、どれかの候補の直し方を勧めず、確かめ方を示す。
   直し方は、`requires_user_confirmation`（候補では `fix_requires_user`）の値に関わらず、ユーザが同意してから当てる
   （データを記録し直す直し方では、この値はいつも true）。
-- `diagnose --llm` の `data.llm`（LLM の推測・未確認）は、決定的な診断と別の参考情報。それをもとに設定を変えない。
 - `status` の結果や各工程の `warnings` に「project.yaml の overrides.… が generated/… に入っていません」とあれば、
   設定を変えた後に、その設定を使う工程を再実行していない。書かれた工程から再実行する（設定は変えない）。
   このとき `diagnose` の `status` は needs_check で、`recommended_fix` はその作り直しだけ。作り直した後に、もう一度 diagnose する。

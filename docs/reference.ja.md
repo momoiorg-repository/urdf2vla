@@ -10,7 +10,7 @@
 | `urdf2vla status --project DIR` | 各工程の最後の結果と、次に実行するもの。`overrides` の値が入っていない生成物は `stale` に、最後に実行した後に `project.yaml`・`answers.yaml` が変わった工程は `inputs_changed_after` に出る |
 | `urdf2vla answer --project DIR key=value …` | 質問への回答を `answers.yaml` に記録する。値は YAML: `'robot.default_pose={j1: 0.0, j2: 0.3}'` |
 | `urdf2vla show --project DIR <名前>` | 生成されたファイルを表示する（例: `robot_metadata`, `robot_config`） |
-| `urdf2vla diagnose --project DIR [--llm]` | 最後に失敗した工程の原因の候補を、根拠の事実と確かめ方とともに示す（[読み方](troubleshooting.md#diagnose)）。何も変更しない。`--llm` でローカルの LLM の推測を足す（下の `runtime.yaml` の `llm`） |
+| `urdf2vla diagnose --project DIR` | 最後に失敗した工程の原因の候補を、根拠の事実と確かめ方とともに示す（[読み方](troubleshooting.md#diagnose)）。何も変更しない |
 | `urdf2vla view --project DIR [--port 8080]` | [ブラウザの画面](guides/view.md)。`.[view]` が必要 |
 | `urdf2vla teleop-keys [--port 50555]` | 端末のキー入力を `collect_dataset --device socket` に送る |
 | `urdf2vla skills [--json]` | 工程の入出力と前提（`--json` で機械可読） |
@@ -136,14 +136,6 @@ projects/<名前>/
 | `mounts` | リポジトリを `/workspace/urdf2vla` に | コンテナから見えるホストのフォルダ |
 | `env` | — | 追加の環境変数 |
 | `gr00t.container` / `gr00t.image` | `urdf2vla-gr00t` / `urdf2vla/gr00t:23ace64` | GR00T のコンテナ |
-| `llm.url` / `llm.model` | — | `diagnose --llm` で使うローカルの LLM（Ollama か OpenAI 互換の API）。環境変数 `URDF2VLA_LLM_URL`・`URDF2VLA_LLM_MODEL` が優先 |
-| `llm.api` | `ollama` | `ollama`（`/api/generate`）か `openai`（`/v1/chat/completions`） |
-| `llm.allow_remote` | `false` | この PC・プライベートのアドレス以外の URL に診断の内容を送ってよいか。既定では送らない |
-| `llm.options` | `{temperature: 0, seed: 0, num_ctx: 16384}` | LLM に渡す生成の設定 |
-
-`urdf2vla diagnose --llm` は、診断の事実（ID 付き）を LLM に渡し、事実の ID を引用した仮説だけを `data.llm` に
-「LLM の推測（未確認）」として足します。決定的な診断（`data.diagnosis`）は変えません。LLM はコマンドを実行せず、ファイルも
-書きません。既定では無効です（`--llm` を付けたときだけ）。Ollama にはモデルを答えた後に GPU から降ろすよう頼みます。
 
 ## 検査
 
