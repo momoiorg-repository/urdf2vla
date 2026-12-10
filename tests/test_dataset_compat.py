@@ -98,7 +98,7 @@ def _sha(f):
 
 
 def test_convert_precheck_finds_non_finite_values_and_image_layout(tmp_path):
-    """V1・V2 は NaN・Inf を見ずに変換した（旧 holdout の H10）。画像の形・型も見ていなかった。"""
+    """NaN・Inf と、画像の形・型の誤りを、変換の前に見つける。"""
     h5py = pytest.importorskip("h5py")
     np = pytest.importorskip("numpy")
     from urdf2vla.gr00t.convert import _precheck
@@ -126,7 +126,7 @@ def test_convert_precheck_finds_non_finite_values_and_image_layout(tmp_path):
 
 
 def test_convert_rejects_unsupported_format_versions(tmp_path):
-    """V1・V2 は形式の版 3 以上（新しい版の urdf2vla が書いた形式）をそのまま変換した（V1 の F12B）。"""
+    """形式の版 3 以上（新しい版の urdf2vla が書いた形式）は変換しない。"""
     h5py = pytest.importorskip("h5py")
     from urdf2vla.gr00t.convert import _open_source
     from urdf2vla.project import Project
@@ -147,7 +147,7 @@ def test_convert_rejects_unsupported_format_versions(tmp_path):
 
 
 def test_convert_does_not_call_a_file_without_format_attribute_old(tmp_path):
-    """V2・V2.1 は /data の属性が消えたファイルを「Isaac Lab 2.x 版のデータ」と言い、記録し直すよう案内した。
+    """以前は /data の属性が消えたファイルを「Isaac Lab 2.x 版のデータ」と言い、記録し直すよう案内した。
     属性が無いだけでは、古い版の記録か、記録の後に属性が消えたかは分からない。版 1 を明示したファイルは今までどおり 2.x 版と言う。"""
     h5py = pytest.importorskip("h5py")
     import numpy as np

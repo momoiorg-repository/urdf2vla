@@ -544,7 +544,7 @@ def _clip(model: UrdfModel, joint: str, value: float) -> float:
 
 def _finger_separation_side(model: UrdfModel, leader: str, leader_open: float, name: str, lo: float, hi: float) -> tuple[float, float] | None:
     """mimic なしの直動の指: leader を開いた位置にしたとき、この指の限界のどちらで指どうしが離れるか（指の link の原点どうしの距離）。
-    (開, 閉) を返す。差が 0.1 mm 未満なら決めない（None）。PiPER のように片方の指の可動範囲が負のときに、両方を upper にしない（V2.1）。"""
+    (開, 閉) を返す。差が 0.1 mm 未満なら決めない（None）。PiPER のように片方の指の可動範囲が負のときに、両方を upper にしない。"""
     from urdf2vla.urdf import analysis as A
 
     j, lj = model.joints[name], model.joints[leader]

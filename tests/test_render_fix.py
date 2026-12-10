@@ -1,4 +1,4 @@
-"""render_fix の RTX センサの判定（Isaac Lab 3.0 の API の形）。V1・V2 は env.sim.has_rtx_sensors() を呼んで AttributeError で止まった。"""
+"""render_fix の RTX センサの判定（Isaac Lab 3.0 の API の形）。env.sim.has_rtx_sensors() は無い（呼ぶと AttributeError）。"""
 
 from types import SimpleNamespace
 
@@ -24,7 +24,7 @@ def test_isaaclab30_env_attribute():
 def test_isaaclab30_without_env_attribute_reads_setting():
     assert rtx_sensors_active(SimpleNamespace(sim=Sim30(True))) is True
     assert rtx_sensors_active(SimpleNamespace(sim=Sim30(False))) is False
-    assert not hasattr(Sim30(True), "has_rtx_sensors")  # V2 の呼び方はこの形で AttributeError になる
+    assert not hasattr(Sim30(True), "has_rtx_sensors")  # has_rtx_sensors() を呼ぶとこの形で AttributeError になる
 
 
 def test_older_api_method():

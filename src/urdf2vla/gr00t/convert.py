@@ -110,7 +110,7 @@ def _open_source(project: Project, src: Path, h5, result: SkillResult):
         )
         return None
     if fmt not in SUPPORTED_DATASET_FORMATS:
-        # V1・V2 は 2 未満だけを拒否し、新しい版の形式（3 以上）をそのまま変換していた
+        # 新しい版の形式（3 以上）は、中身の意味を保証できないので変換しない
         result.data = {"dataset_format": fmt, "supported_formats": list(SUPPORTED_DATASET_FORMATS)}
         result.fail(
             f"{project.rel(src)} の形式の版（urdf2vla_format {fmt}）は、この版の urdf2vla が読める版（{', '.join(map(str, SUPPORTED_DATASET_FORMATS))}）ではありません。"
@@ -145,7 +145,7 @@ def _precheck(data, demos: list[str], vla, cameras: list[str], extra_keys: tuple
         for key in ("obs/state", *extra_keys, *(f"obs/images/{c}" for c in cameras)):
             if key in g and g[key].shape[0] != T:
                 problems.append({"demo": name, "problem": "frame_count", "key": key, "expected": T, "actual": g[key].shape[0]})
-        # 値の有限性（V1・V2 は見ていなかった。NaN・Inf はそのまま学習データに入る）
+        # 値の有限性（NaN・Inf はそのまま学習データに入るので、変換の前に止める）
         for key in ("obs/state", "actions", *extra_keys):
             if key in g:
                 arr = np.asarray(g[key][()], dtype=np.float64)

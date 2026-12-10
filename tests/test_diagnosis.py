@@ -86,7 +86,7 @@ def test_cli_keeps_v1_keys(tmp_path):
 
 
 def test_convert_dimension_fact_reads_groups(tmp_path):
-    """V2 は vla_interface.yaml の state.names（無いキー）を読み、今の設定の次元を 0 と出していた（D の F10A・F10C）。"""
+    """今の設定の次元は vla_interface.yaml の state.groups から計算する（以前は無いキー state.names を読み、0 と出していた）。"""
     from pathlib import Path
 
     p = _project(tmp_path, "convert_dataset", ["demo_0: state (120, 7) / action (120, 8) が vla_interface と合いません"])

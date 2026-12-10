@@ -179,7 +179,7 @@ def configure_task(project: Project, opts: dict, result: SkillResult, log) -> No
             f"グリッパの開き（{opening * 100:.1f} cm）に入らない物体を除きました: {', '.join(dropped)}。"
         )
     if not objs:
-        # 開き幅は URDF（指の可動範囲）からの見積もり。URDF が実物と違うのか、物体が大きいのかは、ここでは決められない（V2.1）
+        # 開き幅は URDF（指の可動範囲）からの見積もり。URDF が実物と違うのか、物体が大きいのかは、ここでは決められない
         result.fail(
             f"グリッパの開き（{(opening or 0) * 100:.1f} cm）に入る物体がありません。開き幅は URDF の指の可動範囲から求めた値です。"
             "`urdf2vla diagnose` で、この開き幅がグリッパの仕様と合っているかの確かめ方を見てください。"

@@ -1,6 +1,6 @@
 """ログから既知の失敗パターンを探し、原因と対処を返す。
 
-`auto_fix` が付いた対処は環境の対処（コンテナの起動・timeout・GLX）。V2.1 から、`urdf2vla diagnose` は構造化した診断を作れたとき、
+`auto_fix` が付いた対処は環境の対処（コンテナの起動・timeout・GLX）。`urdf2vla diagnose` は構造化した診断を作れたとき、
 それ以外（設定を変える対処）を findings に出さない（文言の一致だけでは原因を区別できない。直し方は diagnosis の recommended_fix）。
 """
 

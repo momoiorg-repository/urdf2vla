@@ -1,4 +1,4 @@
-"""V2.1 のグリッパの規則（ロボット名で分けない）: 手首の roll を指から外す、mimic なしの直動の指ごとに開く側を決める。"""
+"""グリッパの規則（ロボット名で分けない）: 手首の roll を指から外す、mimic なしの直動の指ごとに開く側を決める。"""
 
 from urdf2vla.skills.robot import _gripper_config
 from urdf2vla.urdf import analysis as A
@@ -65,7 +65,7 @@ def test_independent_prismatic_fingers_open_away_from_each_other(tmp_path):
 
 
 def test_mirrored_axes_keep_the_same_side(tmp_path):
-    """軸が逆向きで可動範囲が同じ（両方 0〜0.04）なら、両方とも upper が開（V2 と同じ）。"""
+    """軸が逆向きで可動範囲が同じ（両方 0〜0.04）なら、両方とも upper が開（今までと同じ）。"""
     body = _arm() + _link("hand") + _link("f1") + _link("f2")
     body += ('<joint name="h" type="fixed"><parent link="l4"/><child link="hand"/><origin xyz="0 0 0.1"/></joint>'
              '<joint name="finger1" type="prismatic"><parent link="hand"/><child link="f1"/><axis xyz="0 1 0"/><limit lower="0" upper="0.04" effort="10" velocity="1"/></joint>'

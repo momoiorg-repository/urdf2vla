@@ -40,7 +40,7 @@ def main() -> None:
             p.add_argument(*a.flags, **a.kwargs)
     args = p.parse_args()
 
-    # Isaac Sim（Kit）を起動する前の検査。失敗ならシミュレータを起動せずに結果を書いて終わる（V2 は起動の後に調べていた）
+    # Isaac Sim（Kit）を起動する前の検査。失敗ならシミュレータを起動せずに結果を書いて終わる
     from urdf2vla.project import Project
     from urdf2vla.result import SkillResult
     from urdf2vla.sim.preflight import CHECKS

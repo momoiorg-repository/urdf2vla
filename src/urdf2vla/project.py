@@ -147,7 +147,7 @@ class Project:
 
     def resume_after_answer(self, keys) -> list[str]:
         """回答したキーを質問した工程（state が needs_input）の結果の `next`（回答を取り込む工程）。無ければ []。
-        例: import_robot が robot.default_pose を聞いたとき、回答は configure_robot が取り込むので next は configure_robot（V2.1）。"""
+        例: import_robot が robot.default_pose を聞いたとき、回答は configure_robot が取り込むので next は configure_robot。"""
         keys = set(keys)
         for skill, st in self.state().items():
             if st.get("status") != "needs_input":

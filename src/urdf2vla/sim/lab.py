@@ -52,7 +52,7 @@ def render_fix(env, task) -> None:
     """
     from urdf2vla.sim.render import rtx_sensors_active
 
-    # Isaac Lab 3.0 の SimulationContext に has_rtx_sensors() は無い（V1・V2 はここで AttributeError で止まった）
+    # Isaac Lab 3.0 の SimulationContext に has_rtx_sensors() は無い（呼ぶと AttributeError）
     if task.render_fix and rtx_sensors_active(env):
         env.sim.step(render=True)
         env.scene.update(dt=env.physics_dt)

@@ -172,7 +172,7 @@ def cmd_status(args) -> int:
                               "do": f"logs/latest_{r['skill']}.json の questions に `urdf2vla answer --project {project.root} key=value` で答え、{resume} からやり直す"})
     if attention:
         out["attention"] = attention
-    try:  # 設定を変えた後に作り直していない生成物（V2.1）
+    try:  # 設定を変えた後に作り直していない生成物
         from urdf2vla.diagnosis_evidence import stale_warnings
 
         stale = stale_warnings(project)
@@ -180,7 +180,7 @@ def cmd_status(args) -> int:
         stale = []
     if stale:
         out["stale"] = stale
-    try:  # project.yaml・answers.yaml を、最後に実行した後に変えた工程（V2.1）。どの値が関係するかは分からないので、変えた値を使う工程からやり直す
+    try:  # project.yaml・answers.yaml を、最後に実行した後に変えた工程。どの値が関係するかは分からないので、変えた値を使う工程からやり直す
         from urdf2vla.diagnosis_evidence import inputs_changed
 
         changed = inputs_changed(project)
@@ -220,7 +220,7 @@ def cmd_answer(args) -> int:
     project.set_answers(values)
     result.outputs["answers"] = project.rel(project.root / "answers.yaml")
     result.data = {"recorded": values}
-    # 回答を取り込むのは、質問した工程の結果の next（例: 初期姿勢は configure_robot）。V2 までは質問した工程そのものを返していた
+    # 回答を取り込むのは、質問した工程の結果の next（例: 初期姿勢は configure_robot）（質問した工程そのものではない）
     result.next = project.resume_after_answer(values) or next_skills(project) or ["configure_robot"]
     return _emit(result)
 
@@ -255,7 +255,7 @@ def cmd_diagnose(args) -> int:
                      "next_safe_action": {"action": "直さずに確かめる: エラー文とログの末尾をユーザに見せる。", "rerun_from": target, "then_rerun": [],
                                           "safe_to_rerun_when": "原因が分かるまで、同じ工程をそのまま繰り返さない。", "side_effects": ""}}
     if diagnosis.get("candidates") is not None and diagnosis.get("status"):
-        # V2.1: 文言の一致だけでは原因を区別できないので、設定を変える対処（auto_fix でないもの）は findings に出さない。
+        # 文言の一致だけでは原因を区別できないので、設定を変える対処（auto_fix でないもの）は findings に出さない。
         # 直し方は data.diagnosis の recommended_fix だけ（環境の対処 = コンテナの起動・timeout・GLX は残す）
         findings = [f if f.get("auto_fix") else {**f, "fix": "", "fix_withheld": "設定の変更は data.diagnosis の recommended_fix と checks を見てください。"}
                     for f in findings]
@@ -353,7 +353,7 @@ def run_skill(name: str, args) -> int:
         result = run_sim_skill(load_runtime(spec.runs_in), name, project, extra, log_path, timeout, kind=spec.runs_in)
     if result.status == "error" and not result.next:
         result.next = ["diagnose"]
-    try:  # 設定を変えた後に、前の工程の生成物を作り直していない（V2.1）。警告だけで、結果は変えない
+    try:  # 設定を変えた後に、前の工程の生成物を作り直していない。警告だけで、結果は変えない
         from urdf2vla.diagnosis_evidence import stale_warnings
 
         result.warnings += [w for w in stale_warnings(project, name) if w not in result.warnings]

@@ -144,7 +144,7 @@ class Ctx:
 
 def vla_dims(ctx: Ctx) -> tuple[int | None, int | None]:
     """generated/vla_interface.yaml の状態・行動の次元（schema の VlaInterface で計算）。読めなければ (None, None) と unknown。
-    V2 は state.names を読んでいたが、ファイルの形は state.groups で、次元を常に 0 と出していた。"""
+    ファイルの形は state.groups（state.names というキーは無い）。"""
     raw = ctx.yaml("generated/vla_interface.yaml")
     if not raw:
         ctx.unknown.append("generated/vla_interface.yaml が無いため、今の設定の次元は出せません。")
@@ -307,7 +307,7 @@ def analyze_grasp(ctx: Ctx, facts: Facts, checks: list[dict], report_name: str) 
                            how_to_check="project.yaml の overrides.robot.asset.solver_position_iterations を見る。",
                            fix=f"overrides.robot.asset.solver_position_iterations を既定（{default_it}）以上に戻す。", rerun_from="configure_robot")
         else:
-            # 既定のままなら、反復回数を原因とする根拠は無い。修正としては出さず、他の候補をすべて否定した後の確かめ方だけを書く（V1・V2 は修正として勧めていた）
+            # 既定のままなら、反復回数を原因とする根拠は無い。修正としては出さず、他の候補をすべて否定した後の確かめ方だけを書く（以前は修正として勧めていた）
             solver = _cand("solver_iterations_low", "物理の接触を解く反復回数が足りず、指が物体にめり込む・滑る（既定のままで、根拠は無い）。", "unknown", [], [f_it],
                            how_to_check="反復回数は既定のままで、これを原因とする根拠は記録に無い。ほかの候補（開閉の向き・力の上限・指の衝突形状・物体の重さ）の確かめ方を先に行う。",
                            fix="", rerun_from="configure_robot")
@@ -492,7 +492,7 @@ def analyze_ik_direction(ctx: Ctx, facts: Facts, checks: list[dict]) -> list[dic
             if any(not r["reachable"] for r in judged):
                 reach_sup, reach_by = "supported", [f_kind, f_r] + pose_user + ([f_label] if f_label else [])
             elif judged:
-                # 届く解があっても、特異姿勢の近くではシミュレータの微分 IK が動き切れないことがある。否定はしない（D の E2-cobotta_2f85）
+                # 届く解があっても、特異姿勢の近くではシミュレータの微分 IK が動き切れないことがある。否定はしない
                 reach_sup, reach_against = "unknown", [f_r]
                 ctx.unknown.append("ホストの IK では指令の先に届くが、シミュレータの IK が動き切れない理由（関節の可動範囲・特異姿勢・IK の設定）は、"
                                    "記録からは区別できない。")
@@ -675,7 +675,7 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
     # import_robot: 初期位置が関節の可動範囲の外
     m = re.findall(r"'([^']+)':\s*([-\d.eE+]+)\s+not in\s+\[([-\d.eE+]+),\s*([-\d.eE+]+)\]", text)
     data = ctx.last.data or {}
-    if data.get("default_pose_out_of_limits"):  # V2 の import_robot が構造化して返した値
+    if data.get("default_pose_out_of_limits"):  # import_robot が構造化して返した値
         m = [(r["joint"], r.get("value_as_printed", r.get("value")), *(r.get("limits_as_printed") or r.get("limits_in_sim"))) for r in data["default_pose_out_of_limits"]]
         text += "\ndefault positions out of the limits"
     if m and "default positions out of the limits" in text:
@@ -831,7 +831,7 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
                    how_to_check="同じパッケージの他のメッシュは見つかっているかを見る。", fix="robot.package_paths にパッケージの親ディレクトリを足す。",
                    rerun_from="inspect_robot")
         return "inspect_robot.mesh_missing", [c1, c2]
-    # convert_dataset: V2 の事前検査が返した問題の一覧（何も書き出していない）
+    # convert_dataset: 事前検査が返した問題の一覧（何も書き出していない）
     if data.get("dataset_problems"):
         probs = data["dataset_problems"]
         kinds = sorted({q["problem"] for q in probs})
@@ -881,7 +881,7 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
             "supported", [f], [], how_to_check="HDF5 の /data の urdf2vla_format 属性と、記録に使った urdf2vla の版を見る。",
             fix=("記録した版の urdf2vla で変換するか、この版の collect_dataset で記録し直す。" if newer else "今の版の collect_dataset で記録し直す。"),
             rerun_from="collect_dataset")]
-    # collect_dataset: 既存の HDF5 と設定が違う（V2 は追記せずに止める）
+    # collect_dataset: 既存の HDF5 と設定が違う（追記せずに止める）
     if data.get("append_mismatch"):
         f_m = facts.add("記録済みのデモの属性と今の設定で違う項目", {m["key"]: m["fields"] or m["problem"] for m in data["append_mismatch"]},
                         f"logs/latest_{ctx.skill}.json: data.append_mismatch")
@@ -1038,7 +1038,7 @@ def build_diagnosis(project: Project, skill: str, last: SkillResult, log_tail: s
             "inputs_changed_after_step", "設定（project.yaml・answers.yaml）を変えた後に、その設定を使う工程を再実行していない可能性。", "unknown", [f_ch], [],
             how_to_check="変えた値が表の工程の生成物（generated/*.yaml）に入っているかを見る。入っていなければ、その工程から再実行する。",
             fix="", rerun_from=changed[0]["skill"]))
-    # 既知のログのパターン（V1 の findings）: 一致した文言を事実として、原因は候補（未確認）として添える
+    # 既知のログのパターン（findings）: 一致した文言を事実として、原因は候補（未確認）として添える
     for f in pattern_findings:
         if any(c["id"] == f"log_pattern:{f['id']}" for c in candidates):
             continue
@@ -1099,7 +1099,7 @@ def assemble(ctx: Ctx, skill: str, phase, failed: list[dict], kinds: list[str], 
     推奨する修正は、区別する根拠で支持された候補が 1 つだけで、修正が書かれているときだけ出す。それ以外は確かめ方を先に出す。"""
     from urdf2vla.registry import PIPELINE
 
-    # 直し方は、事実が支持する候補だけに書く（未確認・否定された候補の直し方は、確かめる前に読まれて実行されやすい。V2 の H02・H06 の誤り）。
+    # 直し方は、事実が支持する候補だけに書く（未確認・否定された候補の直し方は、確かめる前に読まれて実行されやすい）。
     # 未確認の候補は確かめ方（how_to_check）だけを出し、確かめた結果で支持が変われば、もう一度 diagnose が直し方を出す
     for c in candidates:
         if c["support"] != "supported":

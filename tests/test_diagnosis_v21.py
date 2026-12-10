@@ -1,4 +1,4 @@
-"""V2.1 の診断: 工程を横断した根拠、区別する根拠による支持、確かめ方を先に出す規則、9 つの項目。"""
+"""診断: 工程を横断した根拠、区別する根拠による支持、確かめ方を先に出す規則、9 つの項目。"""
 
 import json
 
@@ -287,7 +287,7 @@ def test_collect_frozen_camera_uses_launch_evidence(tmp_path):
 
 
 def test_cli_withholds_setting_changes_from_log_patterns(tmp_path):
-    """V2.1: ログの文言の一致（findings）は、設定を変える対処を出さない（環境の対処 = auto_fix は残す）。"""
+    """ログの文言の一致（findings）は、設定を変える対処を出さない（環境の対処 = auto_fix は残す）。"""
     import json
     import subprocess
     import sys
@@ -311,7 +311,7 @@ def test_cli_withholds_setting_changes_from_log_patterns(tmp_path):
 
 
 def test_answer_resumes_where_the_answer_is_applied(tmp_path):
-    """V2.1: 初期姿勢の質問（import_robot）への回答は configure_robot が取り込む。answer の next はそこを示す（V2 は import_robot）。"""
+    """初期姿勢の質問（import_robot）への回答は configure_robot が取り込む。answer の next はそこを示す（import_robot ではない）。"""
     import json
 
     import yaml
@@ -340,7 +340,7 @@ def test_solver_fix_reruns_from_configure_robot(tmp_path):
 
 
 def test_missing_format_attribute_is_not_identified_as_old_data(tmp_path):
-    """属性の消えた HDF5（V2.1 は「古い版、記録し直す」を確認なしで推奨した）: 版を決めず、確かめ方だけを出す。
+    """属性の消えた HDF5（以前は「古い版、記録し直す」を確認なしで推奨した）: 版を決めず、確かめ方だけを出す。
     convert の実際の結果（_open_source）から診断する（エラー文の正規表現で古い版の候補に戻らないことも見る）。"""
     import pytest
 

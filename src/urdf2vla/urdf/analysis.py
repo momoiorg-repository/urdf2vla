@@ -255,7 +255,7 @@ ROLL_COS = math.cos(math.radians(30.0))  # 関節の軸と、その先の手先�
 
 
 def wrist_rolls(model: UrdfModel, candidates: list[Joint]) -> set[str]:
-    """グリッパ候補のうち、手首の roll（手先の向きの回りに回る関節で、その先に別の指の関節がある）もの（V2.1）。
+    """グリッパ候補のうち、手首の roll（手先の向きの回りに回る関節で、その先に別の指の関節がある）もの。
 
     名前（子 link が gripper_link など）で候補になった手首の関節を、指から外す。carried_fingers は先に指が 2 本以上ある
     ものだけを外すので、動く顎が 1 つ（固定の顎に対して回る顎）のグリッパでは手首が残っていた。

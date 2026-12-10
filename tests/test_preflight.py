@@ -1,4 +1,4 @@
-"""Isaac Sim を起動する前の検査（preflight）。V2 は設定の違う追記を、Kit の起動（約 18 秒）の後に拒否していた。"""
+"""Isaac Sim を起動する前の検査（preflight）。設定の違う追記は、Kit を起動する前に拒否する（起動には約 18 秒かかる）。"""
 
 import hashlib
 import json
