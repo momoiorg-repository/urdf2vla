@@ -72,8 +72,9 @@ urdf2vla skills --json              # Skill 一覧（phase・入出力・前提�
 8. `setup_teleoperation` — teleop 設定（`generated/teleop.yaml`）と、手先が指令どおり動くかの検査
 9. `collect_dataset --device scripted --num-demos N` — 自動操作で収集（人の操作は不要）。
    人が操作したいと言われたら `--device socket`（ユーザに別の端末で `urdf2vla teleop-keys` を実行してもらう）か
-   `--device keyboard --livestream`（WebRTC の画面にフォーカスしてキー操作）。`collect_dataset` の `--livestream` はモード 2
-   だけなので、Brev などの公開の endpoint 越しでは `--device socket` を使う。
+   `--device keyboard --livestream`（WebRTC の画面にフォーカスしてキー操作）。Brev などの公開の endpoint 越しでは
+   `launch_sim` と同じく `--livestream 1 --public-ip <IPv4>`。`generate_mimic --source-device keyboard` も同じ引数で、
+   元のデモの工程だけを配信する。
    失敗したときは `build/collect_report.yaml` の `episodes`（`object_lift_m` = 物体が持ち上がったか、`object_to_target_m` など）と
    `snapshots/collect_fail_*.png` を見て、把持の失敗か置き場所の失敗かをユーザに説明する。
    把持の高さなどの調整は `project.yaml` の `overrides.teleop`（例: `grasp_height_offset: -0.01`）で行い、何を変えたか報告する。

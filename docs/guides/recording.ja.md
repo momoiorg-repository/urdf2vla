@@ -53,6 +53,8 @@ urdf2vla setup_teleoperation     --project projects/myrobot   # 手先が指令�
     1. *Isaac Sim WebRTC Streaming Client* を入れます（[Isaac Sim のドキュメント](https://docs.isaacsim.omniverse.nvidia.com/)
        の "Livestream Clients"）。
     2. urdf2vla を動かしているマシンにつなぎます（同じマシンなら `127.0.0.1`、そうでなければその IP アドレス）。
+       Brev などのクラウドの VM に公開のアドレスで接続するときは、`launch_sim` と同じく `--livestream 1 --public-ip <IPv4>` を
+       付けます（[Brev のガイド](brev.md#kit-livestream)）。
     3. 配信画面をクリックしてキー入力を受け取れるようにし、下のキーで操作します。
 
     記録は実時間に合わせて進むので、ロボットは見たままの速さで動きます。
@@ -108,8 +110,9 @@ urdf2vla generate_mimic --project projects/myrobot --source-demos 10 --trials 10
 
 1. **元のデモ** — `--source-demos` 個の成功したエピソードを、Mimic が使う姿勢と一緒に記録します
    （`datasets/demos_mimic_src.hdf5`）。既定ではスクリプトが記録し、`--source-device socket`（`urdf2vla teleop-keys` からの
-   キー入力）か `keyboard` では自分で操作して記録します。物体を容器に置いて離したエピソードだけを使います。R でエピソードを
-   やり直し、Esc で終わります。
+   キー入力）か `keyboard` では自分で操作して記録します。`keyboard` では `--livestream`（クラウドの VM なら
+   `--livestream 1 --public-ip <IPv4>`）を付けると、この工程だけを配信します。物体を容器に置いて離したエピソードだけを
+   使います。R でエピソードをやり直し、Esc で終わります。
 2. **生成** — Mimic が、物体を毎回新しい位置に置いて `--trials` 回試し、成功したものを残します
    （`datasets/demos_mimic_gen.hdf5`。行動だけ）。
 3. **記録** — 生成したエピソードを初期状態から再生し、カメラ画像付きでふつうの記録と同じく保存します

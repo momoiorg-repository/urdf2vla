@@ -55,6 +55,8 @@ to `datasets/<name>.hdf5` (`demos` by default; choose another with `--dataset`).
     1. Install the *Isaac Sim WebRTC Streaming Client* (see "Livestream Clients" in the
        [Isaac Sim documentation](https://docs.isaacsim.omniverse.nvidia.com/)).
     2. Connect it to the machine running urdf2vla (`127.0.0.1` on the same machine, otherwise its IP address).
+       For a cloud VM such as Brev reached through its public address, add `--livestream 1 --public-ip <IPv4>`, as for
+       `launch_sim` ([Brev guide](brev.md#kit-livestream)).
     3. Click into the streamed view so it receives your keys, and drive with the keys below.
 
     Recording is paced to real time, so the robot moves at the speed you see.
@@ -111,8 +113,9 @@ urdf2vla generate_mimic --project projects/myrobot --source-demos 10 --trials 10
 
 1. **Source demonstrations** — `--source-demos` successful episodes, recorded with the poses Mimic needs
    (`datasets/demos_mimic_src.hdf5`). By default the scripted controller records them; with `--source-device socket`
-   (keys from `urdf2vla teleop-keys`) or `keyboard` you record them yourself. Only episodes that put the object in the
-   container and let go of it count. Press R to retry an episode and Esc to stop.
+   (keys from `urdf2vla teleop-keys`) or `keyboard` you record them yourself. With `keyboard`, add `--livestream`
+   (on a cloud VM, `--livestream 1 --public-ip <IPv4>`) to stream this step only. Only episodes that put the object in
+   the container and let go of it count. Press R to retry an episode and Esc to stop.
 2. **Generation** — Mimic tries `--trials` new episodes, each with the object at a new random position, and keeps
    the successful ones (`datasets/demos_mimic_gen.hdf5`, actions only).
 3. **Recording** — each generated episode is replayed from its start state with the cameras on and saved like any
