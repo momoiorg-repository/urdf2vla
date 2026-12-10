@@ -333,15 +333,13 @@ def _wrist_camera(project: Project, cfg: RobotConfig, spec: dict) -> CameraConfi
                 offsets[sgn] = max(0.08, extent + 0.025)
             side = 1.0 if offsets[1.0] < offsets[-1.0] + 1e-6 else -1.0
             offset = offsets[side]
-    # flip: true で反対側に付ける。指は画像の下のまま、画像の上下・左右が入れ替わる
-    # （Franka では既定の側だと画像の上がロボットの土台の方を向き、後ろから操作する人にはキーの向きが逆に見える）
-    if spec.get("flip"):
-        side = -side
-        offset = offsets.get(side, offset)
     lateral = tuple(side * c for c in lateral)
     eye = tuple(lateral[i] * offset - approach[i] * 0.02 for i in range(3))
     target = tuple(approach[i] * (tcp_dist + 0.06) for i in range(3))
-    rot = look_at_ros(eye, target, up=lateral)
+    # flip: true で画像を 180° 回す（位置と見る方向はそのまま。指は画像の上に写る）。Franka の既定では画像の上が
+    # ロボットの土台の方を向き、後ろから操作する人にはキーの向きが上下・左右とも逆に見える。flip で画像の上が前を向く
+    up = tuple(-c for c in lateral) if spec.get("flip") else lateral
+    rot = look_at_ros(eye, target, up=up)
     in_body = ee_from_body @ Transform(eye, rot)
     return CameraConfig(
         name=spec.get("name", "wrist_cam"),
