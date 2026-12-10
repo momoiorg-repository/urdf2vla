@@ -105,6 +105,7 @@ GR00T の Skill はコンテナ urdf2vla-gr00t で動く（`bash docker/run.sh g
 | `arms.<i>.ee_link` | link 名。候補以外の link も指定できる（`urdf2vla show --project P robot_metadata` の `ee_candidates` が全候補）。存在しない名前は再質問される |
 | `grippers.<i>.open_position` | `lower` / `upper` |
 | `grippers.<i>.open_close` | `[開, 閉]` の関節角 [rad]（指の関節に可動範囲がない continuous のときだけ聞かれる） |
+| `grippers.0.max_opening` | 開き幅 [m]（configure_task が、指の可動量と指の衝突形状からの 2 つの推定が 10 % 以上違い、物体を除くときだけ聞く。実機の仕様・実測の値） |
 | `joints.<name>.role` | `fixed_at_reset`（reset 時の姿勢で保持）/ `passive`（駆動しない） |
 | `robot.default_pose` | `suggested`（IK の推奨姿勢）/ `keep` / `{関節名: 値, ...}` |
 
@@ -139,7 +140,8 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
   `robot.effort_limits` で指のトルクを下げる。
 - 双腕のグリッパ関節が自動検出されないときは `robot.gripper_joints` に両手分を書く。連続回転の指なら
   `robot.gripper_open_close` に `[[開, 閉], [開, 閉]]` を書く（例は `examples/dual_scorpion/project.yaml`）。
-- Isaac Lab 2.x 版で記録したデータ（HDF5 の urdf2vla_format 1）は convert_dataset が拒否する。記録し直す。
+- Isaac Lab 2.x 版で記録したデータ（HDF5 の urdf2vla_format 1）は convert_dataset が拒否する。ユーザに伝え、記録し直すかを聞く。
+  /data に形式の版の属性が無いファイルは、古い版の記録か属性が消えたかが分からないので、別の文で拒否される。記録し直す前に、記録した版とデモが残っているかをユーザと確かめる。
 
 ## 自動で直してよい範囲 / ユーザに聞く範囲
 
@@ -149,13 +151,37 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
 - コンテナが止まっている → `bash docker/run.sh`
 - タイムアウト（初回はシェーダのコンパイルで時間がかかる）→ `--timeout` を延ばして再実行
 - GLXBadFBConfig → `runtime.yaml` の `env` に `__NV_PRIME_RENDER_OFFLOAD: "1"`, `__GLX_VENDOR_LIBRARY_NAME: nvidia`
-- カメラの画角・台や物体の配置 → `project.yaml` の `overrides.cameras` / `overrides.task`
+- ユーザが画角・台や物体の配置を変えたいとき → `project.yaml` の `overrides.cameras` / `overrides.task`（検査の失敗を直すためには使わない。下の規則）
 - scripted 収集の把持の高さ・速度 → `overrides.teleop`
-- カメラ画像が step 間で更新されない（`camera_alive` 失敗）→ `overrides.task.render_fix: true`（制御周期が変わることを報告する）
-- `grasp_opening` / `grasp_hold` 失敗（指が物体にめり込む / 挟んだ物体が落ちる）→ `overrides.robot.asset.solver_position_iterations`
-  を 2 倍（32 → 64、上限 128）にして import_robot からやり直す（物理の計算が少し遅くなることを報告する）
-- `first_frame_fresh` 失敗（エピソードの最初の画像が reset 前の場面）→ そのデータセットは使わず、collect_dataset を別の `--dataset` 名で記録し直し、
-  それでも続くならユーザに報告する（環境を作った直後の描画の立ち上がりの問題）
+- 検査の失敗（`camera_alive`・`grasp_hold`・`grasp_opening`・`ik_direction` など）→ まず `urdf2vla diagnose` を実行する。
+  `data.diagnosis.recommended_fix` があっても自分では直さない（`requires_user_confirmation` が false でも同じ。見たことのない故障では
+  identified の診断でも原因が誤ることがある）。事実・候補・`recommended_fix`・`checks` をユーザに示し、ユーザが同意したら `change` のとおりに直して
+  `rerun_from` からやり直す（例: カメラ画像が止まり、描画の更新が原因と支持されたとき `overrides.task.render_fix: true`。制御周期が変わることを伝える）。
+  データを記録し直す直し方（collect_dataset・generate_mimic）は、記録済みのデータを直せないかを先にユーザと確かめる。
+  `recommended_fix` が null（`status` が needs_check / unknown）なら設定を変えない。`checks` の確かめ方をユーザに示す。
+  solver の反復回数（`overrides.robot.asset.solver_position_iterations`）は、診断がそれを推奨したとき（ユーザが既定より下げていたとき）以外は変えない
+- `first_frame_fresh` 失敗（エピソードの最初の画像が reset 前の場面）→ そのデータセットは使わないことをユーザに伝え、同意を得てから
+  collect_dataset を別の `--dataset` 名で記録し直す。それでも続くならユーザに報告する（環境を作った直後の描画の立ち上がりの問題）
+
+失敗したときの共通の手順:
+- `urdf2vla diagnose --project P` の `data.diagnosis` を読む。
+  - `status`: identified（原因が 1 つに決まった）/ needs_check（確かめることがある）/ unknown（記録から候補を出せない）
+  - `observed` はログ・報告・設定・前の工程の警告から集めた事実（ID と出典つき。computed は記録から計算した値）
+  - `candidates` は原因の候補（support: supported / unknown / not_supported と、支持する・しない事実の ID）。
+    直し方（`fix`）は supported の候補にだけ書かれる
+  - `checks` は候補ごとの確かめ方、`unknown` は記録からは分からないこと
+  - `recommended_fix` は、区別する事実で支持された候補が 1 つだけのときの直し方（それ以外は null）
+  - `artifacts` は直した後に作り直すファイルと、記録済みのデータの扱い。`next_safe_action` は次に安全な操作
+- ユーザには事実と候補を分けて伝える。`recommended_fix` が null のときは、どれかの候補の直し方を勧めず、確かめ方を示す。
+  直し方は、`requires_user_confirmation`（候補では `fix_requires_user`）の値に関わらず、ユーザが同意してから当てる
+  （データを記録し直す直し方では、この値はいつも true）。
+- `status` の結果や各工程の `warnings` に「project.yaml の overrides.… が generated/… に入っていません」とあれば、
+  設定を変えた後に、その設定を使う工程を再実行していない。書かれた工程から再実行する（設定は変えない）。
+  このとき `diagnose` の `status` は needs_check で、`recommended_fix` はその作り直しだけ。作り直した後に、もう一度 diagnose する。
+- `status` の `inputs_changed_after` は、最後に実行した後に project.yaml・answers.yaml が変わった工程。変えた値を使う工程からやり直す
+  （回答なら、`urdf2vla answer` の結果の `next`）。
+- 原因を確かめずに同じ工程をそのまま繰り返さない。収集（collect_dataset）をやり直すときは別の `--dataset` 名を使う
+  （同じ名前だと既存の HDF5 に追記される）。
 
 必ずユーザに聞く:
 - End Effector・制御関節・グリッパ関節・開閉の向き・初期姿勢・関節の役割

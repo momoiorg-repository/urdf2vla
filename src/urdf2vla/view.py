@@ -431,7 +431,8 @@ def run_viewer(project: Project, host: str = "0.0.0.0", port: int = 8080, block:
                     return
                 project.set_answers(values)
                 skills = sorted({q["skill"] for q, _, _ in inputs if q["key"] in values})
-                saved_md.content = f"保存しました（answers.yaml）。続けて `urdf2vla {skills[0]} --project {project.root}` を実行してください（Agent に「続けて」と頼んでもよい）。"
+                resume = (project.resume_after_answer(values) or skills)[0]  # 回答を取り込む工程（質問した工程の結果の next）
+                saved_md.content = f"保存しました（answers.yaml）。続けて `urdf2vla {resume} --project {project.root}` を実行してください（Agent に「続けて」と頼んでもよい）。"
                 status_md.content = check_summary(project)
 
             save.on_click(on_save)

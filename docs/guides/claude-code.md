@@ -42,8 +42,8 @@ The skill keeps the agent to urdf2vla's own commands, so what it does is exactly
 | Run the next step, start a stopped container | Anything about your robot: the hand link, finger direction, starting pose, joint roles |
 | Run `urdf2vla doctor` when the environment looks wrong, and tell you the fix | Anything that needs `sudo`: updating the GPU driver, adding you to the `docker` group |
 | Retry with a longer timeout on the first, slow start of Isaac Sim | Changing joint gains, editing the URDF, adding a Docker mount |
-| Fix camera placement, the table layout or scripted-grasp heights through `project.yaml` overrides | Attaching or replacing the gripper with one from NVIDIA's asset library |
-| Raise the solver iterations when a grasp check fails | Anything it can't explain from the logs — it shows you the relevant log lines |
+| Change camera placement, the table layout or scripted-grasp heights through `project.yaml` overrides when you ask for it | Attaching or replacing the gripper with one from NVIDIA's asset library |
+| After a failed check, run `urdf2vla diagnose` and show you the facts, the candidate causes, the `checks` and the `recommended_fix`; rerun the steps whose generated files are out of date (`stale`), which changes no setting | Any fix, including the `recommended_fix` of `diagnose` (for example `render_fix` when a frozen camera is the supported cause), and re-recording data. On a fault urdf2vla has not seen, a diagnosis that names one cause can still be wrong, so it changes nothing until you agree |
 
 It never invents values for your robot: when urdf2vla offers a suggestion (such as an IK starting pose), the agent shows
 it to you and waits for your answer. It also never edits the generated files directly — changes go through

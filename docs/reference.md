@@ -4,13 +4,13 @@
 
 | Command | What it does |
 |---|---|
-| `urdf2vla doctor [--offline]` | Check the machine: GPU driver, Docker and the NVIDIA Container Toolkit, images and containers, disk, NVIDIA's asset server. Changes nothing; each problem comes with its fix. |
+| `urdf2vla doctor [--offline]` | Check the machine: GPU driver, Docker and the NVIDIA Container Toolkit, images and containers, disk, NVIDIA's asset server, and access to the GR00T model on Hugging Face. Changes nothing; each problem comes with its fix. `--offline` skips the two network checks (asset server and Hugging Face). |
 | `urdf2vla init DIR --urdf URDF` | Create a project for a URDF. `--from examples/<robot>/project.yaml` starts from an example instead. |
 | `urdf2vla <skill> --project DIR [options]` | Run one step (see below). `urdf2vla <skill> --help` lists its options. |
-| `urdf2vla status --project DIR` | Each step's last result and what to run next. |
+| `urdf2vla status --project DIR` | Each step's last result and what to run next. Generated files that miss an `overrides` value are listed under `stale`; steps that ran before `project.yaml` or `answers.yaml` last changed are listed under `inputs_changed_after`. |
 | `urdf2vla answer --project DIR key=value …` | Record answers to questions in `answers.yaml`. Values are YAML: `'robot.default_pose={j1: 0.0, j2: 0.3}'`. |
 | `urdf2vla show --project DIR <name>` | Print a generated file, e.g. `robot_metadata`, `robot_config`. |
-| `urdf2vla diagnose --project DIR` | Match the last failed step's log against known problems. |
+| `urdf2vla diagnose --project DIR` | The last failed step's candidate causes, with the facts behind each and how to check them ([reading it](troubleshooting.md#diagnose)). Changes nothing. |
 | `urdf2vla view --project DIR [--port 8080]` | The [browser viewer](guides/view.md). Needs `.[view]`. |
 | `urdf2vla teleop-keys [--port 50555]` | Send terminal key presses to `collect_dataset --device socket`. |
 | `urdf2vla skills [--json]` | The steps with their inputs, outputs and prerequisites (machine-readable with `--json`). |
@@ -56,12 +56,13 @@ Every step prints one JSON object and saves it in `logs/latest_<step>.json`:
 
 ## Automate with shell scripts {#automation}
 
-Run the same CLI steps from a shell script. Use `urdf2vla skills --json` to list the steps and their prerequisites.
+Run the same CLI steps from a shell script. Use `urdf2vla skills --json` to list the steps and their prerequisites. Its `pipeline` list ends with `generate_mimic`, which is optional and replaces `collect_dataset`; it is not a step after `evaluate_vla`.
 Start with the command sequence in the [Franka CLI tutorial](tutorial.md), then choose the steps and options you need.
 
 - On exit code `0`, read `next` from the result to find the suggested next steps.
 - On exit code `2`, read `questions` and pause for input. Save the answers with `urdf2vla answer --project DIR key=value`
-  and rerun the step.
+  and run the step named in the `next` of the result of `answer` (the step that applies the answer; for the starting-pose
+  question asked by `import_robot`, that is `configure_robot`).
 - On exit code `1`, stop and inspect `errors` and `log`. Use `urdf2vla diagnose --project DIR` to check the last failure.
 
 ## `project.yaml`
@@ -101,7 +102,7 @@ Frequently used overrides:
 
 | Key | Default | Effect |
 |---|---|---|
-| `overrides.robot.asset.solver_position_iterations` | 32 (64 with a SimReady gripper) | Contact accuracy; raise when fingers sink into objects |
+| `overrides.robot.asset.solver_position_iterations` | 32 (64 with a SimReady gripper) | Contact accuracy. Don't lower it below the default; raise it only when `diagnose` supports that |
 | `overrides.task.instruction` | "put the {object} in the {target}" | The instruction; `{object}` and `{target}` become the episode's object and the container |
 | `overrides.task.spawn_x` / `.spawn_y` | from the arm's reach | Where an episode puts its object |
 | `overrides.task.target.pos` | beside the spawn area | Where the bin stands |
@@ -121,7 +122,7 @@ projects/<name>/
   snapshots/        camera images from launch_sim, collect_dataset and evaluate_vla
   datasets/         <name>.hdf5 recordings, <name>_gr00t/ converted data
   training/         <job>/train.sh, <job>.tar.gz, <job>/checkpoints/
-  logs/             one log and one JSON result per run; latest_<step>.json
+  logs/             one log per run; latest_<step>.json is each step's last result (overwritten on every run)
   state.json        the last status of every step
 ```
 

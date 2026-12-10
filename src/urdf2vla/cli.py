@@ -156,7 +156,39 @@ def cmd_status(args) -> int:
             continue
         s = state.get(name, {})
         rows.append({"skill": name, "phase": SKILLS[name].phase, "status": s.get("status", "pending"), "finished_at": s.get("finished_at")})
-    print(json.dumps({"project": str(project.root), "steps": rows, "next": next_skills(project)}, ensure_ascii=False, indent=2))
+    out = {"project": str(project.root), "steps": rows, "next": next_skills(project)}
+    # 止まっている工程: 失敗は diagnose で原因を、質問待ちは answer で回答を（どちらも、その工程からやり直す）
+    attention = []
+    for r in rows:
+        if r["status"] == "error":
+            attention.append({"skill": r["skill"], "status": "error", "log": state[r["skill"]].get("log"),
+                              "do": f"urdf2vla diagnose --project {project.root} --skill {r['skill']}"})
+        elif r["status"] == "needs_input":
+            try:
+                resume = (json.loads((project.logs / f"latest_{r['skill']}.json").read_text()).get("next") or [r["skill"]])[0]
+            except (OSError, ValueError):
+                resume = r["skill"]
+            attention.append({"skill": r["skill"], "status": "needs_input",
+                              "do": f"logs/latest_{r['skill']}.json の questions に `urdf2vla answer --project {project.root} key=value` で答え、{resume} からやり直す"})
+    if attention:
+        out["attention"] = attention
+    try:  # 設定を変えた後に作り直していない生成物
+        from urdf2vla.diagnosis_evidence import stale_warnings
+
+        stale = stale_warnings(project)
+    except Exception:  # noqa: BLE001
+        stale = []
+    if stale:
+        out["stale"] = stale
+    try:  # project.yaml・answers.yaml を、最後に実行した後に変えた工程。どの値が関係するかは分からないので、変えた値を使う工程からやり直す
+        from urdf2vla.diagnosis_evidence import inputs_changed
+
+        changed = inputs_changed(project)
+    except Exception:  # noqa: BLE001
+        changed = []
+    if changed:
+        out["inputs_changed_after"] = changed
+    print(json.dumps(out, ensure_ascii=False, indent=2))
     return 0
 
 
@@ -188,7 +220,8 @@ def cmd_answer(args) -> int:
     project.set_answers(values)
     result.outputs["answers"] = project.rel(project.root / "answers.yaml")
     result.data = {"recorded": values}
-    result.next = next_skills(project) or ["configure_robot"]
+    # 回答を取り込むのは、質問した工程の結果の next（例: 初期姿勢は configure_robot）（質問した工程そのものではない）
+    result.next = project.resume_after_answer(values) or next_skills(project) or ["configure_robot"]
     return _emit(result)
 
 
@@ -211,7 +244,22 @@ def cmd_diagnose(args) -> int:
         log_tail = tail(project.root / last.log, 200)
         text += "\n" + log_tail
     findings = diagnose_text(text)
-    result.data = {"skill": target, "errors": last.errors, "findings": findings, "log_tail": log_tail[-3000:]}
+    from urdf2vla.diagnosis import build_diagnosis
+
+    phase = SKILLS[target].phase if target in SKILLS else None
+    try:
+        diagnosis = build_diagnosis(project, target, last, log_tail, phase, findings)
+    except Exception as e:  # noqa: BLE001 - 構造化の解析が壊れても、従来の findings と log_tail は返す
+        diagnosis = {"failure_kind": f"{target}.unknown", "stage": {"skill": target, "phase": phase, "failed_checks": []},
+                     "observed": [], "candidates": [], "unknown": [f"構造化した診断を作れませんでした（{type(e).__name__}: {e}）。findings と log_tail を見てください。"],
+                     "next_safe_action": {"action": "直さずに確かめる: エラー文とログの末尾をユーザに見せる。", "rerun_from": target, "then_rerun": [],
+                                          "safe_to_rerun_when": "原因が分かるまで、同じ工程をそのまま繰り返さない。", "side_effects": ""}}
+    if diagnosis.get("candidates") is not None and diagnosis.get("status"):
+        # 文言の一致だけでは原因を区別できないので、設定を変える対処（auto_fix でないもの）は findings に出さない。
+        # 直し方は data.diagnosis の recommended_fix だけ（環境の対処 = コンテナの起動・timeout・GLX は残す）
+        findings = [f if f.get("auto_fix") else {**f, "fix": "", "fix_withheld": "設定の変更は data.diagnosis の recommended_fix と checks を見てください。"}
+                    for f in findings]
+    result.data = {"skill": target, "errors": last.errors, "findings": findings, "log_tail": log_tail[-3000:], "diagnosis": diagnosis}
     return _emit(result)
 
 
@@ -305,6 +353,12 @@ def run_skill(name: str, args) -> int:
         result = run_sim_skill(load_runtime(spec.runs_in), name, project, extra, log_path, timeout, kind=spec.runs_in)
     if result.status == "error" and not result.next:
         result.next = ["diagnose"]
+    try:  # 設定を変えた後に、前の工程の生成物を作り直していない。警告だけで、結果は変えない
+        from urdf2vla.diagnosis_evidence import stale_warnings
+
+        result.warnings += [w for w in stale_warnings(project, name) if w not in result.warnings]
+    except Exception:  # noqa: BLE001, S110 - 警告の計算の失敗で工程の結果を変えない
+        pass
     project.record(result, inputs_hash=file_hash(project.root / "project.yaml", project.root / "answers.yaml"))
     return _emit(result)
 

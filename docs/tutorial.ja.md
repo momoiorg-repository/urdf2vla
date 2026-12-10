@@ -98,7 +98,7 @@ urdf2vla train_vla --project projects/tutorial_franka --dataset demos
 
 ```bash
 urdf2vla evaluate_vla --project projects/tutorial_franka \
-  --model training/tutorial_franka_demos/checkpoints/checkpoint-10000 --episodes 20 --video
+  --model training/franka_demos/checkpoints/checkpoint-10000 --episodes 20 --video
 ```
 
 GR00T のコンテナでモデルを起動し、Isaac Sim でロボットを動かします。毎回ランダムな物体・位置です。結果は
@@ -115,5 +115,20 @@ GR00T のコンテナでモデルを起動し、Isaac Sim でロボットを動�
     `evaluate_vla --replay --dataset demos --episodes 3` は、モデルの代わりに変換したデータセットを同じサーバと
     シミュレータで再生します。物体が箱に入れば、データの形式・行動・接続はすべて動いています。何時間も学習する前の
     簡単な確認です。
+
+## 工程が失敗したとき {#if-a-step-fails}
+
+どのコマンドも JSON の結果を出力します。`"status": "error"` はその工程で止まったこと、`needs_input` は質問があることを示します
+（`urdf2vla answer` で答え、`next` にある工程を実行します）。次の 2 つのコマンドが手がかりになります。どちらも何も変更しません。
+
+```bash
+urdf2vla status --project projects/tutorial_franka     # 失敗した工程、実行する diagnose のコマンド、次の工程
+urdf2vla diagnose --project projects/tutorial_franka   # 観察した事実、原因の候補、確かめ方
+```
+
+`status` は、`project.yaml` を書き換えた後に古くなった生成物も示します（`stale`、`inputs_changed_after`）。`diagnose` は
+それまでのすべての工程の記録を読み、事実ごとの出典、原因の候補と各候補を支持する・否定する事実、分からないこと、
+設定を変えずに確かめる方法を示します。`recommended_fix` は、記録が原因を 1 つだけ支持するときにだけ出ます。それ以外のときは、
+設定を変える前に確かめ方を実行してください。詳しくは[診断の読み方](troubleshooting.md#diagnose)を見てください。
 
 自分の URDF を使うときは [自分のロボットをシミュレーションする](guides/your-robot.md)へ進んでください。

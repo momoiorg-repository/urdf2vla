@@ -84,15 +84,98 @@ def _open_source(project: Project, src: Path, h5, result: SkillResult):
     from urdf2vla.schema.vla import VlaInterface
 
     data = h5["data"]
+    from urdf2vla.dataset_compat import SUPPORTED_DATASET_FORMATS
+
+    if "urdf2vla_format" not in data.attrs and "easyvla_format" not in data.attrs:
+        # 形式の版の属性が無い。古い版の記録か、記録の後に属性が消えた（編集・破損）ファイルかは、このファイルからは分からない。
+        # 古い版と言い切ると、中身の残っているデモを捨てて記録し直す方へ導くので、版を決めずに止める
+        attrs = sorted(data.attrs)
+        demos = len(_demo_order(data.keys()))
+        result.data = {"dataset_format": None, "format_attribute_missing": True, "data_attrs": attrs, "demos_in_file": demos,
+                       "supported_formats": list(SUPPORTED_DATASET_FORMATS)}
+        result.fail(
+            f"{project.rel(src)} の /data に形式の版の属性（urdf2vla_format）がありません（/data の属性 {len(attrs)} 個、デモ {demos} 個）。"
+            "古い版の urdf2vla で記録したデータか、記録の後に属性が消えた（編集・破損）ファイルかは、このファイルからは分かりません。"
+            "何も書き出していません。記録し直す前に、記録した urdf2vla の版と、属性が消えた理由を確かめてください。"
+        )
+        return None
     # 旧名（easyVLA）で記録したデータは easyvla_format を持つ
-    fmt = int(data.attrs.get("urdf2vla_format", data.attrs.get("easyvla_format", 1)))
+    fmt = int(data.attrs.get("urdf2vla_format", data.attrs.get("easyvla_format")))
+
     if fmt < 2:
+        result.data = {"dataset_format": fmt, "supported_formats": list(SUPPORTED_DATASET_FORMATS)}
         result.fail(
             f"{project.rel(src)} は Isaac Lab 2.x 版の urdf2vla で記録したデータです（urdf2vla_format {fmt}、四元数の順序が違う）。"
             "Isaac Lab 3.0 版の collect_dataset で記録し直してください。"
         )
         return None
+    if fmt not in SUPPORTED_DATASET_FORMATS:
+        # 新しい版の形式（3 以上）は、中身の意味を保証できないので変換しない
+        result.data = {"dataset_format": fmt, "supported_formats": list(SUPPORTED_DATASET_FORMATS)}
+        result.fail(
+            f"{project.rel(src)} の形式の版（urdf2vla_format {fmt}）は、この版の urdf2vla が読める版（{', '.join(map(str, SUPPORTED_DATASET_FORMATS))}）ではありません。"
+            "何も書き出していません。記録した urdf2vla の版で変換するか、この版の collect_dataset で記録し直してください。"
+        )
+        return None
     return VlaInterface.model_validate(json.loads(data.attrs["vla_interface"]))
+
+
+def _precheck(data, demos: list[str], vla, cameras: list[str], extra_keys: tuple[str, ...] = ()) -> list[dict]:
+    """変換する前に、すべての成功デモに必要なキー・次元・フレーム数・値の有限性・画像の形と型を調べる（何も書かないうちに止めるため）。
+    問題ごとに {demo, problem, key, expected, actual} を返す。"""
+    import numpy as np
+
+    problems = []
+    for name in demos:
+        g = data[name]
+        T = g["actions"].shape[0] if "actions" in g else None
+        for key in ("obs/state", "actions", *extra_keys, *(f"obs/images/{c}" for c in cameras)):
+            if key not in g:
+                problems.append({"demo": name, "problem": "missing_key", "key": key, "expected": "あり", "actual": "なし"})
+        if "obs/state" in g and g["obs/state"].shape[1:] != (vla.state.dimension,):
+            problems.append({"demo": name, "problem": "state_dim", "key": "obs/state", "expected": vla.state.dimension,
+                             "actual": list(g["obs/state"].shape[1:])})
+        if "actions" in g and g["actions"].shape[1:] != (vla.action.dimension,):
+            problems.append({"demo": name, "problem": "action_dim", "key": "actions", "expected": vla.action.dimension,
+                             "actual": list(g["actions"].shape[1:])})
+        if T is None:
+            continue
+        if T == 0:
+            problems.append({"demo": name, "problem": "empty", "key": "actions", "expected": "1 step 以上", "actual": 0})
+        for key in ("obs/state", *extra_keys, *(f"obs/images/{c}" for c in cameras)):
+            if key in g and g[key].shape[0] != T:
+                problems.append({"demo": name, "problem": "frame_count", "key": key, "expected": T, "actual": g[key].shape[0]})
+        # 値の有限性（NaN・Inf はそのまま学習データに入るので、変換の前に止める）
+        for key in ("obs/state", "actions", *extra_keys):
+            if key in g:
+                arr = np.asarray(g[key][()], dtype=np.float64)
+                bad = ~np.isfinite(arr)
+                if bad.any():
+                    idx = np.argwhere(bad)[0].tolist()
+                    problems.append({"demo": name, "problem": "non_finite", "key": key, "expected": "有限の値",
+                                     "actual": f"{int(bad.sum())} 個（最初: 位置 {idx}、値 {arr[tuple(idx)]}）"})
+        # 画像の形と型（collect は (T, H, W, 3) の uint8 で書く）。値は読まない
+        for c in cameras:
+            key = f"obs/images/{c}"
+            if key in g:
+                ds = g[key]
+                if len(ds.shape) != 4 or ds.shape[-1] != 3 or ds.dtype != np.uint8:
+                    problems.append({"demo": name, "problem": "image_format", "key": key, "expected": "(T, H, W, 3) uint8",
+                                     "actual": f"{tuple(ds.shape)} {ds.dtype}"})
+    return problems
+
+
+def _fail_precheck(project: Project, src: Path, problems: list[dict], result: SkillResult) -> None:
+    kinds = sorted({p["problem"] for p in problems})
+    demos = sorted({p["demo"] for p in problems})
+    first = problems[0]
+    result.data = {"dataset_problems": problems[:50], "dataset_problem_count": len(problems), "affected_demos": demos}
+    result.fail(
+        f"{project.rel(src)} の {len(demos)} 個のデモが vla_interface と合いません（{', '.join(kinds)}）。"
+        f"最初の問題: {first['demo']} の {first['key']}（期待 {first['expected']}、実際 {first['actual']}）。"
+        "何も書き出していません。一覧は data.dataset_problems。記録し直す（別の --dataset 名で collect_dataset）か、"
+        "その設定で記録したデータを選んでください。"
+    )
 
 
 def _write_meta(out: Path, robot_name: str, fps: float, episodes: list, tasks: dict, features: dict, n_videos: int, modality: dict, layout: dict) -> None:
@@ -185,14 +268,18 @@ def run(project: Project, args, result: SkillResult) -> None:
     if not src.exists():
         result.fail(f"{project.rel(src)} がありません。collect_dataset --dataset {args.dataset} を先に実行してください。")
         return
-    out = _output_dir(project, args, result)
-    if out is None:
-        return
 
     with h5py.File(src, "r") as h5:
         data = h5["data"]
         vla = _open_source(project, src, h5, result)
         if vla is None:
+            return
+        problems = _precheck(data, [n for n in _demo_order(data.keys()) if bool(data[n].attrs.get("success", True))], vla,
+                             [img.camera for img in vla.images])
+        if problems:
+            return _fail_precheck(project, src, problems, result)
+        out = _output_dir(project, args, result)  # 調べ終わってから（--force で前の変換結果を消すのはここ）
+        if out is None:
             return
         fps = float(data.attrs["fps"])
         instruction = str(data.attrs.get("language_instruction", vla.language_instruction))
@@ -319,9 +406,6 @@ def run_droid(project: Project, args, result: SkillResult) -> None:
     cams_yaml = project.root / "generated" / "cameras.yaml"
     cameras = (yaml.safe_load(cams_yaml.read_text()) or {}).get("cameras", []) if cams_yaml.exists() else []
     exterior_arg = [e.strip() for e in (getattr(args, "exterior", None) or "").split(",") if e.strip()] or None
-    out = _output_dir(project, args, result)
-    if out is None:
-        return
 
     with h5py.File(src, "r") as h5:
         data = h5["data"]
@@ -340,6 +424,12 @@ def run_droid(project: Project, args, result: SkillResult) -> None:
         demos = [n for n in _demo_order(data.keys()) if bool(data[n].attrs.get("success", True))]
         if not demos:
             result.fail("変換できる成功デモがありません。")
+            return
+        problems = _precheck(data, demos, vla, [wrist, *exteriors], ("obs/tcp_pos", "obs/tcp_quat"))
+        if problems:
+            return _fail_precheck(project, src, problems, result)
+        out = _output_dir(project, args, result)
+        if out is None:
             return
         episodes, total, ep = [], 0, 0
         features: dict = {}

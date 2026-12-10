@@ -4,7 +4,7 @@
 
 ```bash
 urdf2vla doctor                                  # マシンを検査する: GPU ドライバ、Docker、image、コンテナ、ディスク
-urdf2vla diagnose --project projects/myrobot     # 最後のログを既知の問題と照らし合わせ、対処を提案する
+urdf2vla diagnose --project projects/myrobot     # 失敗の記録・前の工程の警告・設定から、原因の候補と根拠、確かめ方を示す
 urdf2vla status   --project projects/myrobot     # どの工程が済んだか、次に何を実行するか
 ```
 
@@ -17,7 +17,36 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 !!! tip "設定の変え方"
     `generated/` のファイルは編集しないでください（次に実行すると書き直されます）。変更は `project.yaml` の `overrides:`
     に（生成されたファイルと同じ構造で）書き、そのファイルを作る工程と、その後の工程を実行し直します。
-    `urdf2vla status` で、もう一度実行が必要な工程が分かります。
+    `urdf2vla status` が手がかりになります。`overrides` の値が入っていない生成物は `stale` に（各工程の `warnings` にも）、
+    最後に実行した後に `project.yaml`・`answers.yaml` が変わった工程は `inputs_changed_after` に出ます。どの工程からやり直すかは
+    変えた値によります。その値を使う工程からやり直してください（回答なら、質問した工程の結果の `next` の工程）。
+
+## 診断（`diagnose`）の読み方 {#diagnose}
+
+`urdf2vla diagnose` は、失敗した工程の記録だけでなく、前の工程の警告、`project.yaml`・`answers.yaml` の設定、
+生成されたファイル、報告ファイルを集め、原因の候補ごとに支持する事実・反する事実を示します。何も変更しません。
+結果の `data.diagnosis` には次の項目があります。
+
+| 項目 | 意味 |
+|---|---|
+| `status` | `identified`（事実が 1 つの原因だけを支持する）/ `needs_check`（確かめることがある）/ `unknown`（記録から候補を出せない） |
+| `stage` | 失敗した工程と検査 |
+| `observed` | 確かめた事実。ID と出典（ファイルとキー）付き。`computed` は記録から計算した値（物体の重さと指の力の比、手先が届くかなど） |
+| `candidates` | 原因の候補。`support` は supported / unknown / not_supported。直し方（`fix`）は supported の候補にだけ書かれます |
+| `unknown` | 記録からは分からないこと |
+| `checks` | 候補ごとの確かめ方 |
+| `recommended_fix` | 区別する事実で支持された候補が 1 つだけのときの直し方。それ以外は `null`（設定は変えずに、`checks` で確かめる）。データを記録し直す直し方（`rerun_from` が `collect_dataset`・`generate_mimic`）では、`requires_user_confirmation` はいつも `true` |
+| `artifacts` | 直した後にやり直す工程、作り直すファイル、記録済みのデータの扱い |
+| `next_safe_action` | 次に安全な操作 |
+
+設定の変更が生成物に入っていない（`generated_config_stale`）ときは、`status` は `needs_check` で、`recommended_fix` は
+書かれた工程からの作り直しだけです（設定は変えない）。作り直した後に、もう一度 `diagnose` を実行してください。
+`recommended_fix` が `null` のときは、どの候補の直し方も試さずに、まず `checks` で確かめてください。
+確かめた結果をもとに直した後、もう一度 `diagnose` を実行すると、候補の支持が変わります。
+
+`identified` は、`diagnose` が知っている原因のうち 1 つを記録が支持するという意味で、原因が確実という意味ではありません。
+見たことのない故障では、その原因が誤っていることがあります。
+`recommended_fix` を当てる前に、それが引く事実を確かめてください。データを記録し直す直し方なら、先に記録済みのデータを直せないかを確かめてください。
 
 ## 症状から探す
 
@@ -26,13 +55,15 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 | 失敗した検査 | 工程 | 意味 | 対処 |
 |---|---|---|---|
 | `joint_limits_hold` | `import_robot` | 指の関節が押されて可動範囲を越えた。シミュレータで可動範囲が効いていない。簡略化された URDF のグリッパでよく起きる | グリッパを SimReady のアセットに付け替える: `robot.gripper.simready`（[ガイド](guides/your-robot.md#simready)）。`configure_robot` からやり直す |
-| `grasp_hold` | `launch_sim` | 指の間に置いた物体が、離した後に離れていった | `overrides.robot.asset.solver_position_iterations` を増やして（既定 32、SimReady のグリッパは 64）`import_robot` からやり直す。グリッパの力が不自然なら、トルク上限を確かめる |
-| `grasp_opening` | `launch_sim` | 直動の指が物体の幅より狭く閉じた（めり込んだ） | `overrides.robot.asset.solver_position_iterations` を増やして `import_robot` からやり直す |
+| `grasp_hold` | `launch_sim` | 指の間に置いた物体が、離した後に離れていった | `urdf2vla diagnose` を実行する。原因の候補（開閉の向きが逆・指の力の上限を下げた・指の link に衝突形状が無い・物体が指の力に対して重すぎる・solver の反復が既定（32、SimReady は 64）より少ない）を、支持する・しない事実とともに示す。`recommended_fix` があればそれを直し、無ければ `checks` で確かめる |
+| `grasp_opening` | `launch_sim` | 直動の指が物体の幅で止まらなかった（めり込んだ、またはそこまで開かなかった） | `urdf2vla diagnose` を実行する（候補は `grasp_hold` と同じ）。`overrides.robot.asset.solver_position_iterations` を増やすのは、診断が支持するときだけ |
 | `object_on_table:<object>` | `launch_sim` | 物体が、大きさから決まる高さで台の上に落ち着かない | たいていはアセットの問題（剛体や衝突形状が見た目と合わない）。`task.objects` から外し、`build/launch_report.yaml`（`object_frames`）を付けて報告してください |
 | `asset_size:<object>` | `launch_sim` | 生成した物体の大きさがカタログと 15 % 以上違う（アセットの縮尺や単位の誤り） | `task.objects` から外して報告してください |
 
 物体が複数あると、把持の検査は物体ごとに出ます（`grasp_hold:<gripper>:<object>`）。失敗した物体だけ `task.objects` から
 外せば、ほかの物体はそのまま使えます。グリッパの開きより幅の広い物体は、`configure_task` が警告を出して除いています。
+すべての物体が除かれると `configure_task` は失敗します。開き幅は URDF の指の可動範囲から求めた値なので、`diagnose` の確かめ方で
+グリッパの仕様の開き幅と比べてください（URDF の記述が実物と違うのか、物体が大きいのかは、記録からは区別できません）。
 
 ### ロボットが姿勢を保てない・震える・吹き飛ぶ
 
@@ -51,7 +82,7 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 
 | 失敗した検査 | 工程 | 対処 |
 |---|---|---|
-| `ik_direction:<arm>:+x` / `+z` / `-y` | `setup_teleoperation` | ある軸の方向に動かす指令で、別の方向に動いた。ロボットの正面（`robot.front_axis`）、手先の link（`arms.0.ee_link`）、初期姿勢が特異姿勢（腕が伸び切った姿勢）の近くでないかを確かめる |
+| `ik_direction:<arm>:+x` / `+z` / `-y` | `setup_teleoperation` | ある軸の方向に動かす指令で、別の方向に動いた、または動き切れなかった。`urdf2vla diagnose` が軸ごとの動き方を分ける: 逆向き・別の向きに十分動いたなら向きの設定（`robot.front_axis`、`arms.0.ee_link`）、どの向きにも動き切れないなら初期姿勢の手先が届く範囲の端（初期姿勢の手先から指令の先に届くかを計算する） |
 | `action_label` | `setup_teleoperation` | 制御器が出す関節の目標がロボットと合わない。たいていは上の問題のどれかが原因 |
 
 ### カメラに何も写らない・違うものが写る
@@ -59,7 +90,7 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 | 失敗した検査 | 意味 | 対処 |
 |---|---|---|
 | `camera_not_black` | 画像が（ほぼ）真っ黒。たいていはカメラがロボットの形状の中にある | 動かす: `project.yaml` の `cameras:`。手先カメラなら `offset`（`- {preset: wrist, offset: 0.12}`）。`configure_camera` からやり直す |
-| `camera_alive`, `camera_frames_updated` | 2 つの step の間で画像が変わらなかった。止まったカメラは学習データを台無しにする | `overrides.task.render_fix: true` を書き、`configure_task` からやり直す（制御 step ごとに描画が 1 回増えます） |
+| `camera_alive`, `camera_frames_updated` | 2 つの step の間で画像が変わらなかった。止まったカメラは学習データを台無しにする | `urdf2vla diagnose` を実行する。描画の更新が原因と支持されたら（カメラは `launch_sim` で画像を作れていて、`render_fix` が無効）、`overrides.task.render_fix: true` を書き、`configure_task` からやり直す（制御 step ごとに描画が 1 回増えます）。一部のカメラだけ止まるなら、カメラの取り付けの問題 |
 | `camera_mount` | 手先カメラが設定した位置にない | `build/launch_report.yaml` を付けて不具合として報告してください |
 | `first_frame_fresh` | エピソードの最初の画像に前のエピソードが写っている | そのデータセットは使わず、新しい `--dataset` の名前で記録し直す |
 
@@ -72,14 +103,25 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 置き場所からどれだけ離れて終わったか）。`snapshots/collect_fail_*.png` は失敗した試行の最後の画像です。
 
 - **物体が持ち上がらない** — 掴む問題: 上のグリッパの項を見るか、掴む高さを調整する（`overrides.teleop.grasp_height_offset`）。
-- **持ち上がるが置けない** — 置き場所に届きにくい: `overrides.task.target.pos` で近づける。
+- **持ち上がるが置けない** — 置き場所に届きにくい。
+- **成功が 0** — `urdf2vla diagnose` が、試行の止まった段階と、物体の範囲・置き場所に手先が真下向きで届くか（ホストの IK）を示す。
 - **`label_replay` が失敗する** — 記録した行動を再生しても同じ動きにならない（ラベルがロボットの動きを表していない）。
   先に `ik_direction` とグリッパの検査を確かめる。
 
 ### 変換・学習が失敗する
 
+`convert_dataset` は、書き出す前に HDF5 を検査し、問題があれば何も書かずに止まります（HDF5 は読むだけ）。
+問題の一覧は結果の `data.dataset_problems` にあります。
+
 | 失敗した検査 | 対処 |
 |---|---|
+| `non_finite` | 状態・行動に NaN・Inf がある（データの破損・編集、または記録中の発散）。そのデータセットは使わず、別の `--dataset` 名で記録し直す |
+| `image_format` | 画像の形・型が違う（H×W×3 の uint8 でない）。記録し直す |
+| `empty` | フレームが 0 のデモがある。記録し直す |
+| `missing_key`, `frame_count`, 次元の違い | HDF5 の中身が今の設定（`vla_interface`・カメラ）と合わない。記録したときの設定に戻すか、記録し直す |
+| 形式の版（`urdf2vla_format`） | この版が読めない形式（古い版・新しい版の urdf2vla で記録）。記録した版で変換するか、記録し直す |
+| 形式の版の属性が無い | `/data` に `urdf2vla_format` が無い。古い版の urdf2vla で記録したか、記録の後に属性が消えた（編集・コピーの誤り）。ファイルだけではどちらか分からないので、変換せず、`diagnose` は直し方ではなく確かめ方を出す。記録し直す前に、どの版で記録したかと、デモ（`obs`・`actions`）が残っているかを確かめる |
+| 追記の拒否（`collect_dataset` の `append_mismatch`） | 同じ `--dataset` 名の HDF5 に、別の設定（タスク・カメラ・VLA の入出力・制御周期）で記録したデモがある。シミュレータを起動する前に止まり、ファイルは変えない。別の名前で記録する |
 | `gr00t_loader` | GR00T が変換したデータセットを読めなかった。`convert_dataset --force` をやり直し、続くなら `build/convert_report.yaml` を付けて報告してください |
 | `video_matches:<カメラ>` | エンコードした動画が記録した画像と違う。`convert_dataset --force` をやり直す |
 | `finetune_args_valid` | GR00T が学習の引数を受け付けなかった。`train_vla` に渡した値を確かめる |
