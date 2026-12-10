@@ -11,7 +11,7 @@
 from __future__ import annotations
 
 from urdf2vla.project import Project
-from urdf2vla.registry import Arg, skill
+from urdf2vla.registry import LIVESTREAM_ARGS, Arg, skill
 from urdf2vla.result import SkillResult
 from urdf2vla.runtime.config import load_runtime
 from urdf2vla.runtime.dispatch import run_sim_skill
@@ -34,7 +34,8 @@ from urdf2vla.schema.task import TaskConfig
         Arg(("--trials",), {"type": int, "default": 100, "help": "Mimic の生成を試す回数（generation_num_trials。成功するまで続けない）"}),
         Arg(("--dataset",), {"default": "demos", "help": "datasets/<名前>.hdf5"}),
         Arg(("--seed",), {"type": int, "default": 0}),
-        Arg(("--timeout",), {"type": float, "default": 7200.0, "help": "工程ごとの秒数の上限"}),
+        Arg(("--timeout",), {"type": float, "default": 7200.0, "help": "工程ごとの秒数の上限（--livestream では元のデモの工程は無制限）"}),
+        *LIVESTREAM_ARGS,  # 元のデモを keyboard で操作するとき、その工程だけ画面を配信する
     ],
 )
 def generate_mimic(project: Project, opts: dict, result: SkillResult, log) -> None:
@@ -52,8 +53,13 @@ def generate_mimic(project: Project, opts: dict, result: SkillResult, log) -> No
     sim = load_runtime("sim")
     ds, timeout = opts["dataset"], opts.get("timeout")
     base = ["--dataset", ds, "--seed", str(opts["seed"])]
+    stream = []  # 配信は元のデモの工程だけ（生成と記録は画面なしで速く進める）
+    if opts.get("livestream"):
+        stream = ["--livestream", str(opts["livestream"])]
+        if opts.get("public_ip"):
+            stream += ["--public-ip", str(opts["public_ip"])]
     steps = [
-        ("mimic_source", base + ["--source-demos", str(opts["source_demos"]), "--source-device", opts.get("source_device") or "scripted"]),
+        ("mimic_source", base + ["--source-demos", str(opts["source_demos"]), "--source-device", opts.get("source_device") or "scripted"] + stream),
         ("mimic_generate", base + ["--trials", str(opts["trials"])]),
         ("collect_dataset", ["--device", "mimic", "--source", f"datasets/{ds}_mimic_gen.hdf5", "--dataset", ds, "--seed", str(opts["seed"])]),
     ]  # fmt: skip
@@ -64,7 +70,9 @@ def generate_mimic(project: Project, opts: dict, result: SkillResult, log) -> No
             extra = extra + ["--num-demos", str(n), "--max-attempts", str(n)]
         log.info("%s %s", name, " ".join(extra))
         sim_log = project.new_log(name)
-        r = run_sim_skill(sim, name, project, extra, sim_log, timeout)
+        # 人が配信を見ながら操作する工程は、終わるまで待つ（collect_dataset --livestream と同じ）
+        step_timeout = None if name == "mimic_source" and stream else timeout
+        r = run_sim_skill(sim, name, project, extra, sim_log, step_timeout)
         result.outputs.update(r.outputs)
         result.outputs[f"{name}_log"] = project.rel(sim_log)
         result.warnings += r.warnings

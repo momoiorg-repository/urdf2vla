@@ -296,7 +296,7 @@ def cmd_teleop_keys(args) -> int:
 
 
 def _livestream_problem(mode: int | None, public_ip: str | None) -> str | None:
-    """launch_sim の --livestream / --public-ip の組み合わせの誤り（なければ None）。"""
+    """--livestream / --public-ip の組み合わせの誤り（なければ None）。"""
     if (mode == 1) != (public_ip is not None):
         return "--livestream 1 と --public-ip <IPv4> は一緒に指定してください。"
     if public_ip is not None:
@@ -312,7 +312,7 @@ def _livestream_problem(mode: int | None, public_ip: str | None) -> str | None:
 
 def run_skill(name: str, args) -> int:
     spec = SKILLS[name]
-    if name == "launch_sim":
+    if name in ("launch_sim", "collect_dataset", "generate_mimic"):
         problem = _livestream_problem(args.livestream, args.public_ip)
         if problem:
             result = SkillResult(skill=name)

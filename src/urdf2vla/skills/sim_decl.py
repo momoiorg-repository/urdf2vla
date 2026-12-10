@@ -1,6 +1,6 @@
 """Isaac Sim 内で動く Skill の宣言（実装は urdf2vla.sim 側）。"""
 
-from urdf2vla.registry import Arg, declare_sim_skill
+from urdf2vla.registry import LIVESTREAM_ARGS, Arg, declare_sim_skill
 
 declare_sim_skill(
     "import_robot",
@@ -24,15 +24,7 @@ declare_sim_skill(
     requires=["import_robot", "configure_camera"],
     args=[
         Arg(("--steps",), {"type": int, "default": 60, "help": "動作確認で進める制御ステップ数"}),
-        Arg(("--livestream",), {
-            "nargs": "?",
-            "type": int,
-            "choices": [1, 2],
-            "const": 2,
-            "help": "Kit を WebRTC で配信する（1: リモート接続、2: ローカル・プライベート接続。値の省略時は 2）",
-        }),
-        # IPv4 かどうかはホスト CLI（run_skill）が検査し、誤りは JSON の結果で返す（argparse の型にすると JSON にならない）
-        Arg(("--public-ip",), {"help": "--livestream 1 でクライアントが接続する VM の IPv4 アドレス"}),
+        *LIVESTREAM_ARGS,
         Arg(("--timeout",), {"type": float, "default": 900.0, "help": "秒（--livestream では無制限）"}),
     ],
 )

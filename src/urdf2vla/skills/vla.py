@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from urdf2vla.project import Project
-from urdf2vla.registry import Arg, declare_sim_skill, skill
+from urdf2vla.registry import LIVESTREAM_ARGS, Arg, declare_sim_skill, skill
 from urdf2vla.result import SkillResult
 from urdf2vla.schema.camera import CamerasConfig
 from urdf2vla.schema.robot import RobotConfig
@@ -79,7 +79,7 @@ declare_sim_skill(
         Arg(("--max-attempts",), {"type": int, "default": 0, "help": "試行回数の上限（0 = num-demos の 3 倍）"}),
         Arg(("--dataset",), {"default": "demos", "help": "datasets/<名前>.hdf5"}),
         Arg(("--seed",), {"type": int, "default": 0}),
-        Arg(("--livestream",), {"action": "store_true", "help": "WebRTC で GUI を配信（keyboard / socket 操作用）"}),
+        *LIVESTREAM_ARGS,  # keyboard / socket 操作で画面を見る
         Arg(("--timeout",), {"type": float, "default": 3600.0, "help": "秒（keyboard / socket では無制限）"}),
     ],
 )
