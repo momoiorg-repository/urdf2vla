@@ -140,7 +140,8 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
   `robot.effort_limits` で指のトルクを下げる。
 - 双腕のグリッパ関節が自動検出されないときは `robot.gripper_joints` に両手分を書く。連続回転の指なら
   `robot.gripper_open_close` に `[[開, 閉], [開, 閉]]` を書く（例は `examples/dual_scorpion/project.yaml`）。
-- Isaac Lab 2.x 版で記録したデータ（HDF5 の urdf2vla_format 1）は convert_dataset が拒否する。ユーザに伝え、記録し直すかを聞く（HDF5 の /data の属性が欠けたファイルも同じ文で拒否されるので、記録した版をユーザと確かめる）。
+- Isaac Lab 2.x 版で記録したデータ（HDF5 の urdf2vla_format 1）は convert_dataset が拒否する。ユーザに伝え、記録し直すかを聞く。
+  /data に形式の版の属性が無いファイルは、古い版の記録か属性が消えたかが分からないので、別の文で拒否される。記録し直す前に、記録した版とデモが残っているかをユーザと確かめる。
 
 ## 自動で直してよい範囲 / ユーザに聞く範囲
 
@@ -172,7 +173,8 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
   - `recommended_fix` は、区別する事実で支持された候補が 1 つだけのときの直し方（それ以外は null）
   - `artifacts` は直した後に作り直すファイルと、記録済みのデータの扱い。`next_safe_action` は次に安全な操作
 - ユーザには事実と候補を分けて伝える。`recommended_fix` が null のときは、どれかの候補の直し方を勧めず、確かめ方を示す。
-  直し方は、`requires_user_confirmation`（候補では `fix_requires_user`）の値に関わらず、ユーザが同意してから当てる。
+  直し方は、`requires_user_confirmation`（候補では `fix_requires_user`）の値に関わらず、ユーザが同意してから当てる
+  （データを記録し直す直し方では、この値はいつも true）。
 - `diagnose --llm` の `data.llm`（LLM の推測・未確認）は、決定的な診断と別の参考情報。それをもとに設定を変えない。
 - `status` の結果や各工程の `warnings` に「project.yaml の overrides.… が generated/… に入っていません」とあれば、
   設定を変えた後に、その設定を使う工程を再実行していない。書かれた工程から再実行する（設定は変えない）。

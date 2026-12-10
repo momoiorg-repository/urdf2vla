@@ -337,3 +337,47 @@ def test_solver_fix_reruns_from_configure_robot(tmp_path):
     src = (Path(__file__).parents[1] / "src/urdf2vla/diagnosis.py").read_text()
     block = src[src.index('"solver_iterations_low"'): src.index("cands.append(solver)")]
     assert re.findall(r'rerun_from="(\w+)"', block) == ["configure_robot", "configure_robot"]
+
+
+def test_missing_format_attribute_is_not_identified_as_old_data(tmp_path):
+    """属性の消えた HDF5（V2.1 は「古い版、記録し直す」を確認なしで推奨した）: 版を決めず、確かめ方だけを出す。
+    convert の実際の結果（_open_source）から診断する（エラー文の正規表現で古い版の候補に戻らないことも見る）。"""
+    import pytest
+
+    h5py = pytest.importorskip("h5py")
+    import numpy as np
+
+    from urdf2vla.gr00t.convert import _open_source
+
+    _write(tmp_path, "project.yaml", {"name": "t", "robot": {"urdf": "robot.urdf"}})
+    _write(tmp_path, "build/collect_report.yaml", {"dataset": "datasets/demos.hdf5", "saved": 2})
+    f = tmp_path / "datasets" / "demos.hdf5"
+    f.parent.mkdir(parents=True)
+    with h5py.File(f, "w") as h5:
+        for i in range(2):
+            h5.create_group(f"data/demo_{i}")["actions"] = np.zeros((3, 3), np.float32)
+    r = SkillResult(skill="convert_dataset")
+    with h5py.File(f, "r") as h5:
+        _open_source(Project(tmp_path), f, h5, r)
+    _write(tmp_path, "logs/latest_convert_dataset.json", r.model_dump_json())
+    d = _diag(Project(tmp_path), "convert_dataset")
+    assert d["failure_kind"] == "convert_dataset.format_attribute_missing"
+    assert d["status"] == "needs_check" and d["recommended_fix"] is None
+    assert {c["candidate"] for c in d["checks"]} == {"old_dataset_format", "dataset_attributes_removed"}
+    assert all(c["support"] == "unknown" and not c["fix"] for c in d["candidates"])
+    assert d["next_safe_action"]["action"].startswith("直さずに確かめる")
+    _check_shape(d)
+
+
+def test_fixes_that_record_again_always_ask_the_user(tmp_path):
+    """記録し直す直し方（rerun_from が collect_dataset・generate_mimic）は、支持が十分でも確認の要る印にする。"""
+    _write(tmp_path, "project.yaml", {"name": "t", "robot": {"urdf": "robot.urdf"}})
+    probs = [{"demo": "demo_3", "problem": "non_finite", "key": "obs/state", "expected": "有限の値", "actual": "2 個"}]
+    r = SkillResult(skill="convert_dataset", status="error", errors=["datasets/d.hdf5 の 1 個のデモが…（non_finite）。"],
+                    data={"dataset_problems": probs, "dataset_problem_count": 1, "affected_demos": ["demo_3"]})
+    _write(tmp_path, "logs/latest_convert_dataset.json", r.model_dump_json())
+    d = _diag(Project(tmp_path), "convert_dataset")
+    assert d["status"] == "identified" and d["recommended_fix"]["rerun_from"] == "collect_dataset"
+    assert d["recommended_fix"]["requires_user_confirmation"] is True
+    assert d["next_safe_action"]["action"].startswith("ユーザに確認してから直す")
+    assert _by_id(d, "dataset_non_finite")["fix_requires_user"] is True

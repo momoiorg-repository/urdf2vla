@@ -84,9 +84,23 @@ def _open_source(project: Project, src: Path, h5, result: SkillResult):
     from urdf2vla.schema.vla import VlaInterface
 
     data = h5["data"]
-    # 旧名（easyVLA）で記録したデータは easyvla_format を持つ
-    fmt = int(data.attrs.get("urdf2vla_format", data.attrs.get("easyvla_format", 1)))
     from urdf2vla.dataset_compat import SUPPORTED_DATASET_FORMATS
+
+    if "urdf2vla_format" not in data.attrs and "easyvla_format" not in data.attrs:
+        # 形式の版の属性が無い。古い版の記録か、記録の後に属性が消えた（編集・破損）ファイルかは、このファイルからは分からない。
+        # 古い版と言い切ると、中身の残っているデモを捨てて記録し直す方へ導くので、版を決めずに止める
+        attrs = sorted(data.attrs)
+        demos = len(_demo_order(data.keys()))
+        result.data = {"dataset_format": None, "format_attribute_missing": True, "data_attrs": attrs, "demos_in_file": demos,
+                       "supported_formats": list(SUPPORTED_DATASET_FORMATS)}
+        result.fail(
+            f"{project.rel(src)} の /data に形式の版の属性（urdf2vla_format）がありません（/data の属性 {len(attrs)} 個、デモ {demos} 個）。"
+            "古い版の urdf2vla で記録したデータか、記録の後に属性が消えた（編集・破損）ファイルかは、このファイルからは分かりません。"
+            "何も書き出していません。記録し直す前に、記録した urdf2vla の版と、属性が消えた理由を確かめてください。"
+        )
+        return None
+    # 旧名（easyVLA）で記録したデータは easyvla_format を持つ
+    fmt = int(data.attrs.get("urdf2vla_format", data.attrs.get("easyvla_format")))
 
     if fmt < 2:
         result.data = {"dataset_format": fmt, "supported_formats": list(SUPPORTED_DATASET_FORMATS)}

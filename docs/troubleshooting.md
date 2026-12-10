@@ -37,7 +37,7 @@ for and against it. It never changes anything. `data.diagnosis` has these fields
 | `candidates` | Candidate causes, with `support`: supported / unknown / not_supported. Only supported candidates carry a fix (`fix`). |
 | `unknown` | What the record cannot tell. |
 | `checks` | How to check each candidate. |
-| `recommended_fix` | The fix, when distinguishing facts support exactly one candidate; otherwise `null` (change nothing and check first, using `checks`). |
+| `recommended_fix` | The fix, when distinguishing facts support exactly one candidate; otherwise `null` (change nothing and check first, using `checks`). `requires_user_confirmation` is always `true` for a fix that records data again (`rerun_from` is `collect_dataset` or `generate_mimic`). |
 | `artifacts` | The steps to redo after the fix, the files they regenerate, and what to do with data already recorded. |
 | `next_safe_action` | The next safe action. |
 
@@ -125,7 +125,8 @@ the HDF5). The problems are listed in the result's `data.dataset_problems`.
 | `image_format` | Images with the wrong shape or type (not H×W×3 uint8). Record again. |
 | `empty` | A demo with no frames. Record again. |
 | `missing_key`, `frame_count`, dimension mismatch | The HDF5 content doesn't match the current settings (`vla_interface`, cameras). Restore the settings you recorded with, or record again. |
-| Format version (`urdf2vla_format`) | A format this version cannot read (recorded with an older or newer urdf2vla). Convert with the version that recorded it, or record again. A file whose `/data` attributes are missing is reported as version 1 too: before recording again, check which version recorded it. |
+| Format version (`urdf2vla_format`) | A format this version cannot read (recorded with an older or newer urdf2vla). Convert with the version that recorded it, or record again. |
+| Format attribute missing | `/data` has no `urdf2vla_format`: the file was recorded by an old urdf2vla, or its attributes were lost after recording (an edit, a bad copy). The file alone can't tell which, so nothing is converted and `diagnose` gives checks, not a fix. Before recording again, check which version recorded the file and whether the demos (`obs`, `actions`) are still there. |
 | Append refused (`collect_dataset`, `append_mismatch`) | The HDF5 with the same `--dataset` name holds demos recorded with other settings (task, cameras, VLA inputs/outputs, control rate). It stops before the simulator starts and leaves the file unchanged. Record under another name. |
 | `gr00t_loader` | GR00T couldn't load the converted dataset. Re-run `convert_dataset --force`; if it persists, report it with `build/convert_report.yaml`. |
 | `video_matches:<camera>` | The encoded video differs from the recorded images. Re-run `convert_dataset --force`. |

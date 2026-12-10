@@ -35,7 +35,7 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 | `candidates` | 原因の候補。`support` は supported / unknown / not_supported。直し方（`fix`）は supported の候補にだけ書かれます |
 | `unknown` | 記録からは分からないこと |
 | `checks` | 候補ごとの確かめ方 |
-| `recommended_fix` | 区別する事実で支持された候補が 1 つだけのときの直し方。それ以外は `null`（設定は変えずに、`checks` で確かめる） |
+| `recommended_fix` | 区別する事実で支持された候補が 1 つだけのときの直し方。それ以外は `null`（設定は変えずに、`checks` で確かめる）。データを記録し直す直し方（`rerun_from` が `collect_dataset`・`generate_mimic`）では、`requires_user_confirmation` はいつも `true` |
 | `artifacts` | 直した後にやり直す工程、作り直すファイル、記録済みのデータの扱い |
 | `next_safe_action` | 次に安全な操作 |
 
@@ -119,7 +119,8 @@ urdf2vla status   --project projects/myrobot     # どの工程が済んだか�
 | `image_format` | 画像の形・型が違う（H×W×3 の uint8 でない）。記録し直す |
 | `empty` | フレームが 0 のデモがある。記録し直す |
 | `missing_key`, `frame_count`, 次元の違い | HDF5 の中身が今の設定（`vla_interface`・カメラ）と合わない。記録したときの設定に戻すか、記録し直す |
-| 形式の版（`urdf2vla_format`） | この版が読めない形式（古い版・新しい版の urdf2vla で記録）。記録した版で変換するか、記録し直す。`/data` の属性が欠けたファイルも版 1 と出るので、記録し直す前に、どの版で記録したかを確かめる |
+| 形式の版（`urdf2vla_format`） | この版が読めない形式（古い版・新しい版の urdf2vla で記録）。記録した版で変換するか、記録し直す |
+| 形式の版の属性が無い | `/data` に `urdf2vla_format` が無い。古い版の urdf2vla で記録したか、記録の後に属性が消えた（編集・コピーの誤り）。ファイルだけではどちらか分からないので、変換せず、`diagnose` は直し方ではなく確かめ方を出す。記録し直す前に、どの版で記録したかと、デモ（`obs`・`actions`）が残っているかを確かめる |
 | 追記の拒否（`collect_dataset` の `append_mismatch`） | 同じ `--dataset` 名の HDF5 に、別の設定（タスク・カメラ・VLA の入出力・制御周期）で記録したデモがある。シミュレータを起動する前に止まり、ファイルは変えない。別の名前で記録する |
 | `gr00t_loader` | GR00T が変換したデータセットを読めなかった。`convert_dataset --force` をやり直し、続くなら `build/convert_report.yaml` を付けて報告してください |
 | `video_matches:<カメラ>` | エンコードした動画が記録した画像と違う。`convert_dataset --force` をやり直す |

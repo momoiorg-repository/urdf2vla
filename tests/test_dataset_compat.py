@@ -144,3 +144,36 @@ def test_convert_rejects_unsupported_format_versions(tmp_path):
         if not ok:
             assert r.status == "error" and r.data["dataset_format"] == fmt and r.data["supported_formats"] == [2]
         assert _sha(f) == before
+
+
+def test_convert_does_not_call_a_file_without_format_attribute_old(tmp_path):
+    """V2・V2.1 は /data の属性が消えたファイルを「Isaac Lab 2.x 版のデータ」と言い、記録し直すよう案内した。
+    属性が無いだけでは、古い版の記録か、記録の後に属性が消えたかは分からない。版 1 を明示したファイルは今までどおり 2.x 版と言う。"""
+    h5py = pytest.importorskip("h5py")
+    import numpy as np
+
+    from urdf2vla.gr00t.convert import _open_source
+    from urdf2vla.project import Project
+    from urdf2vla.result import SkillResult
+
+    (tmp_path / "project.yaml").write_text("name: t\n")
+    f = tmp_path / "noattr.hdf5"
+    _write(f, [{"actions": np.zeros((3, 3), np.float32)}] * 2)
+    with h5py.File(f, "a") as h5:
+        for k in list(h5["data"].attrs):
+            del h5["data"].attrs[k]
+    before = _sha(f)
+    r = SkillResult(skill="convert_dataset")
+    with h5py.File(f, "r") as h5:
+        assert _open_source(Project(tmp_path), f, h5, r) is None
+    assert r.status == "error" and "2.x" not in r.errors[0] and "記録し直す前に" in r.errors[0]
+    assert r.data["format_attribute_missing"] is True and r.data["dataset_format"] is None
+    assert r.data["data_attrs"] == [] and r.data["demos_in_file"] == 2
+    assert _sha(f) == before
+
+    f1 = tmp_path / "v1.hdf5"
+    _write(f1, [], fmt=1)
+    r = SkillResult(skill="convert_dataset")
+    with h5py.File(f1, "r") as h5:
+        assert _open_source(Project(tmp_path), f1, h5, r) is None
+    assert "2.x" in r.errors[0] and r.data["dataset_format"] == 1

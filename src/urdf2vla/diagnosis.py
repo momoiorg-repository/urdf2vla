@@ -64,8 +64,14 @@ def _round(v: Any) -> Any:
     return v
 
 
+# データを記録し直す工程。記録し直す直し方は、記録済みのデモを使わなくするので、いつもユーザに確認してから当てる
+RERECORD_STEPS = ("collect_dataset", "generate_mimic")
+
+
 def _cand(cid: str, cause: str, support: str, supported_by=(), against=(), how_to_check: str = "", fix: str = "",
           rerun_from: str | None = None, ask_user: bool = False) -> dict[str, Any]:
+    if rerun_from in RERECORD_STEPS:
+        ask_user = True
     return {
         "id": cid,
         "cause": cause,
@@ -849,6 +855,23 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
                        how_to_check="HDF5 の /data の属性（vla_interface・cameras）と今の設定を比べる。同じなら HDF5 の中身が壊れている。",
                        fix="記録したときの設定に戻すか、別の --dataset 名で記録し直す。問題のデモだけを除いて変換はしない。", rerun_from="collect_dataset")]
         return f"convert_dataset.{kind}", c
+    if data.get("format_attribute_missing"):
+        # 形式の版の属性が無い: 古い版の記録か、記録の後に属性が消えたかを、記録からは区別できない。どちらも確かめ方だけを出す
+        f_a = facts.add("HDF5 の /data にある属性", data.get("data_attrs"), f"logs/latest_{ctx.skill}.json: data.data_attrs")
+        f_d = facts.add("HDF5 にあるデモの数", data.get("demos_in_file"), f"logs/latest_{ctx.skill}.json: data.demos_in_file")
+        crep = ctx.report("collect_report.yaml") or {}
+        f_r = (facts.add("このプロジェクトの collect_dataset の報告（データセット、保存したデモ）", {"dataset": crep.get("dataset"), "saved": crep.get("saved")},
+                         "build/collect_report.yaml: dataset, saved") if crep.get("dataset") else None)
+        ctx.unknown.append("HDF5 には記録した urdf2vla の版が無く、state.json にも版は残らないため、どの版で記録したかは記録から分からない。")
+        by = [f_a, f_d] + ([f_r] if f_r else [])
+        return "convert_dataset.format_attribute_missing", [
+            _cand("old_dataset_format", "古い版の urdf2vla で記録したデータ（形式の版の属性を書かない版）。", "unknown", by, [],
+                  how_to_check="このファイルをいつ・どの版の urdf2vla で記録したかを確かめる（Isaac Lab 2.x 版で記録したデータなら記録し直しが要る）。",
+                  rerun_from="collect_dataset"),
+            _cand("dataset_attributes_removed", "記録の後に HDF5 の /data の属性が消えた（ファイルの編集・コピーの誤り・破損）。デモの中身は残っていることがある。", "unknown", by, [],
+                  how_to_check="h5ls -v で /data の属性と各デモの obs・actions を見る。デモの数を collect_dataset の報告（saved）と比べる。"
+                  "属性を消した操作（スクリプト・手での編集）や、元のファイル・バックアップが残っていないかを確かめる。"),
+        ]
     if data.get("dataset_format") is not None and data.get("supported_formats"):
         f = facts.add("HDF5 の形式の版と、この版が読める版", {"dataset_format": data["dataset_format"], "supported": data["supported_formats"]},
                       f"logs/latest_{ctx.skill}.json: data.dataset_format, data.supported_formats")
