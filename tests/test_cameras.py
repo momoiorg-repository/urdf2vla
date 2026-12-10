@@ -228,3 +228,33 @@ def test_openarm_urdf_cameras():
         ("openarm_body_zed_left_camera_frame_optical", None, "head", "ros"),
     ]
     assert default_camera_names(cams, 2) == ["left_wrist_cam", "right_wrist_cam", "head_cam"]
+
+
+@pytest.mark.parametrize(("flip", "up_x_sign"), [(False, -1), (True, +1)])
+def test_franka_wrist_flip_turns_the_top_of_the_image_away_from_the_base(tmp_path, capsys, flip, up_x_sign):
+    """Franka の既定の手先カメラは、既定の姿勢で画像の上がロボットの土台の方（-x）を向く（後ろから操作する人には上下左右が逆）。
+    flip: true で反対側に付けると、指は画像の下のまま、画像の上がロボットの前（+x）を向く。"""
+    from urdf2vla.schema.robot import RobotConfig
+    from urdf2vla.urdf import analysis as A
+
+    proj = tmp_path / "proj"
+    run(capsys, "init", str(proj), "--urdf", str(FRANKA))
+    cfg = yaml.safe_load((proj / "project.yaml").read_text())
+    cfg["robot"]["default_pose"] = {"panda_joint1": 0.0, "panda_joint2": -0.7854, "panda_joint3": 0.0, "panda_joint4": -2.3562,
+                                    "panda_joint5": 0.0, "panda_joint6": 1.5708, "panda_joint7": 0.7854}  # fmt: skip
+    cfg["cameras"] = [{"preset": "wrist", "flip": True}] if flip else [{"preset": "wrist"}]
+    (proj / "project.yaml").write_text(yaml.safe_dump(cfg))
+    for skill in ("inspect_robot", "configure_robot", "configure_task", "configure_camera"):
+        assert run(capsys, skill, "--project", str(proj))["status"] == "ok", skill
+    robot = RobotConfig.model_validate(yaml.safe_load((proj / "generated/robot_config.yaml").read_text()))
+    cam = yaml.safe_load((proj / "generated/cameras.yaml").read_text())["cameras"][0]
+    arm = robot.arms[0]
+    pose = {j: robot.default_pose.get(j, 0.0) for j in arm.joints}
+    body = Transform(tuple(robot.base_pose.pos), tuple(robot.base_pose.rot_xyzw)) @ A.relative_transform(
+        parse_urdf(FRANKA), robot.root_link, cam["mount_body"], pose
+    )
+    rot = (body @ Transform(tuple(cam["pos"]), tuple(cam["rot_xyzw"]))).rot
+    up = quat_rotate(rot, (0.0, -1.0, 0.0))  # ROS の光学座標: 画像の上 = -y
+    view = quat_rotate(rot, (0.0, 0.0, 1.0))
+    assert view[2] < -0.7  # 下を向いている
+    assert up[0] * up_x_sign > 0.7

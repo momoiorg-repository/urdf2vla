@@ -318,6 +318,7 @@ def _wrist_camera(project: Project, cfg: RobotConfig, spec: dict) -> CameraConfi
     # グリッパ本体の外側に付ける: 手先付近の衝突形状が側方にどこまで張り出しているかを両側で調べ、
     # 張り出しの小さい側の外側（余白 2.5cm）に置く。本体の中に埋まると何も写らない
     side, offset = 1.0, float(spec.get("offset", 0.08))
+    offsets: dict[float, float] = {}
     # SimReady のグリッパは URDF にメッシュがないので、既定の余白（本体の外側 8cm）で置く
     if "offset" not in spec and not (gripper and gripper.simready):
         model = parse_urdf(cfg.asset.host_path)
@@ -327,13 +328,16 @@ def _wrist_camera(project: Project, cfg: RobotConfig, spec: dict) -> CameraConfi
         pts = A.collision_points(model, arm.ee_link, links, mesh_paths)
         near = [p for p in pts if -0.05 <= sum(a * b for a, b in zip(p, approach)) <= tcp_dist + 0.02]
         if near:
-            best = None
             for sgn in (1.0, -1.0):
                 extent = max(sgn * sum(a * b for a, b in zip(p, lateral)) for p in near)
-                off = max(0.08, extent + 0.025)
-                if best is None or off < best[1] - 1e-6:
-                    best = (sgn, off)
-            side, offset = best
+                offsets[sgn] = max(0.08, extent + 0.025)
+            side = 1.0 if offsets[1.0] < offsets[-1.0] + 1e-6 else -1.0
+            offset = offsets[side]
+    # flip: true で反対側に付ける。指は画像の下のまま、画像の上下・左右が入れ替わる
+    # （Franka では既定の側だと画像の上がロボットの土台の方を向き、後ろから操作する人にはキーの向きが逆に見える）
+    if spec.get("flip"):
+        side = -side
+        offset = offsets.get(side, offset)
     lateral = tuple(side * c for c in lateral)
     eye = tuple(lateral[i] * offset - approach[i] * 0.02 for i in range(3))
     target = tuple(approach[i] * (tcp_dist + 0.06) for i in range(3))
