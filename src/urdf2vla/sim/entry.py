@@ -40,6 +40,29 @@ def main() -> None:
             p.add_argument(*a.flags, **a.kwargs)
     args = p.parse_args()
 
+    # Isaac Sim（Kit）を起動する前の検査。失敗ならシミュレータを起動せずに結果を書いて終わる
+    from urdf2vla.project import Project
+    from urdf2vla.result import SkillResult
+    from urdf2vla.sim.preflight import CHECKS
+
+    from urdf2vla.project import ProjectError
+
+    check = CHECKS.get(args.skill)
+    try:
+        pre_project = Project(args.project) if check is not None else None
+    except ProjectError:
+        pre_project = None  # プロジェクトが読めないことは、工程の本体がいつもの文で報告する
+    if pre_project is not None:
+        project = pre_project
+        result = SkillResult(skill=args.skill)
+        if not check(project, args, result):
+            result.data["stopped_before_simulator"] = True
+            project.record(result)
+            print(f"[urdf2vla] {args.skill}: {result.status}（シミュレータの起動前に停止）", flush=True)
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os._exit(0)
+
     from isaaclab.app import launch_simulation
 
     # Isaac Lab 3.0: Kit を headless で起動し、カメラの描画を有効にする（無いと画像が黒い）
@@ -60,9 +83,6 @@ def main() -> None:
     app = omni.kit.app.get_app()
 
     from importlib import import_module
-
-    from urdf2vla.project import Project
-    from urdf2vla.result import SkillResult
 
     project = Project(args.project)
     result = SkillResult(skill=args.skill)

@@ -272,6 +272,7 @@ your answers to the same file (`answers.yaml`).
 | `arms.<i>.ee_link` | the link that is the robot's hand | more than one link could be the hand; dual-arm robots get one question per arm |
 | `grippers.<i>.open_position` | `lower` or `upper` | a revolute finger joint's opening direction isn't clear |
 | `grippers.<i>.open_close` | `[open, closed]` angles in rad | a finger joint has no limits |
+| `grippers.0.max_opening` | the opening in m (the gripper's specification or a measurement) | `configure_task`: the two estimates of the opening (finger travel, finger collision shapes) differ by more than 10 % and objects would be left out |
 | `robot.gripper_joints` | list of finger joint names | no gripper was found automatically |
 | `robot.front_axis` | `+x`, `+y`, `-x` or `-y` | the robot doesn't face +x; it is rotated so it does |
 | `joints.<name>.role` | `fixed_at_reset` or `passive` | a movable joint is neither arm nor gripper |

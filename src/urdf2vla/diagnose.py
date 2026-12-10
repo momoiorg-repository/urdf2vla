@@ -1,7 +1,7 @@
 """ログから既知の失敗パターンを探し、原因と対処を返す。
 
-Agent はここで `auto_fix` が付いた対処だけを自動で試してよい。
-ロボットの事実（End Effector・関節・グリッパ）に関わる対処はユーザに確認する。
+`auto_fix` が付いた対処は環境の対処（コンテナの起動・timeout・GLX）。`urdf2vla diagnose` は構造化した診断を作れたとき、
+それ以外（設定を変える対処）を findings に出さない（文言の一致だけでは原因を区別できない。直し方は diagnosis の recommended_fix）。
 """
 
 from __future__ import annotations

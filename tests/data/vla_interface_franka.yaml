@@ -1,0 +1,55 @@
+vla_type: gr00t
+control_hz: 20.0
+images:
+- key: wrist_cam
+  camera: wrist_cam
+  width: 256
+  height: 256
+- key: left_cam
+  camera: left_cam
+  width: 256
+  height: 256
+- key: right_cam
+  camera: right_cam
+  width: 256
+  height: 256
+state:
+  groups:
+  - name: main_arm
+    kind: joint_position
+    joints:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    gripper: null
+  - name: main_gripper
+    kind: gripper_scalar
+    joints: []
+    gripper: main_gripper
+action:
+  groups:
+  - name: main_arm
+    kind: joint_position
+    joints:
+    - panda_joint1
+    - panda_joint2
+    - panda_joint3
+    - panda_joint4
+    - panda_joint5
+    - panda_joint6
+    - panda_joint7
+    gripper: null
+  - name: main_gripper
+    kind: gripper_scalar
+    joints: []
+    gripper: main_gripper
+  type: joint_position_absolute
+  label_source: commanded_joint_target
+  gripper_threshold: 0.5
+language_instruction: put the apple in the bin
+embodiment_tag: new_embodiment
+action_horizon: 16

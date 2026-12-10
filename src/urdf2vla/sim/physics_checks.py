@@ -26,16 +26,17 @@ FIX = {
     "joint_limits_hold": "グリッパの関節の可動範囲がシミュレーションで効いていません。URDF から変換したグリッパなら、"
     "SimReady のグリッパに付け替えてください（project.yaml の robot.gripper.simready、例: robotiq_2f_85。"
     "configure_robot からやり直す）。",
-    "grasp_hold": "物体を挟んでも保持できません。project.yaml の overrides.robot.asset.solver_position_iterations を増やして"
-    "（既定 32、SimReady は 64）import_robot からやり直してください。",
+    # 原因は 1 つではない（開閉の向きが逆・指の力の上限・指の衝突形状・物体の重さと幅・solver の反復）。直し方は diagnose が設定の事実から候補として示す
+    "grasp_hold": "物体を挟んでも保持できません。原因の候補（開閉の向き・指の力の上限・指の衝突形状・物体の重さと幅・solver の反復回数）を"
+    "`urdf2vla diagnose` で確かめてから直してください（候補ごとに直す場所とやり直す工程を示します）。",
     "grasp_hold_far": "物体が指の間から大きく離れました（台の下まで落ちた）。指から滑ったのではなく、物体を置いた把持点（TCP）に"
     "指がないか、腕が台の上にありません。ソルバの設定では直りません。snapshots の *_start.png と *_end.png で、腕が台の上に"
     "あるか・グリッパが外を向いているか（手首カメラに指が写るか）を確かめてください。腕が台と反対を向くなら、"
     "generated/robot_metadata.yaml の articulation_root と base_pose を確かめてください（トラブルシューティングの「物体が床まで落ちる」）。"
     "グリッパが腕の内側を向くなら、urdf2vla が URDF から腕の外向きを読み違えています（generated/robot_config.yaml の arms の "
     "approach_axis。mount_link を変えても向きは変わりません）。URDF を添えて報告してください。",
-    "grasp_opening": "指が物体にめり込んでいます。project.yaml の overrides.robot.asset.solver_position_iterations を増やして"
-    "（既定 32、SimReady は 64）import_robot からやり直してください。",
+    "grasp_opening": "指が物体の幅まで閉じていない、または物体にめり込んでいます。原因の候補（開閉の向き・指の力の上限・"
+    "指の衝突形状・solver の反復回数）を `urdf2vla diagnose` で確かめてから直してください。",
 }
 
 

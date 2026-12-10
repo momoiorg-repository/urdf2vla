@@ -12,7 +12,8 @@
 For robot developers who want to start VLA development with their own arm without first becoming experts in Isaac
 Sim, Omniverse or VLA training. urdf2vla turns the URDF into a checked pick-and-place environment in Isaac Sim, records
 demonstrations, fine-tunes NVIDIA Isaac GR00T N1.7 and evaluates the model in simulation — one command per step, each
-checking its own result and asking only what the URDF can't tell it.
+checking its own result and asking only what the URDF can't tell it. When a step fails, `urdf2vla diagnose` shows the
+observed facts, the candidate causes and how to check them before you change anything.
 
 ## Quick start
 
@@ -24,7 +25,7 @@ Needs Linux, an NVIDIA RTX GPU with driver 580+, Docker with the NVIDIA Containe
 ```bash
 git clone https://github.com/momoiorg-repository/urdf2vla.git && cd urdf2vla
 uv venv .venv && uv pip install -e '.[view]' && source .venv/bin/activate
-bash docker/build.sh                # once, 1–2 hours
+bash docker/build.sh                # once; downloads tens of GB (13 + 4 min on an L40S)
 bash docker/run.sh && bash docker/run.sh gr00t
 urdf2vla doctor                     # checks the machine and prints the fix for each problem
 ```

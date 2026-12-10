@@ -7,7 +7,7 @@ import math
 from urdf2vla.camera_edit import APERTURE, focal_for_hfov
 from urdf2vla.project import Project
 from urdf2vla.registry import Arg, skill
-from urdf2vla.result import SkillResult
+from urdf2vla.result import Question, SkillResult
 from urdf2vla.schema.camera import CameraConfig, CamerasConfig
 from urdf2vla.schema.robot import RobotConfig
 from urdf2vla.schema.task import ObjectConfig, TableConfig, TargetConfig, TaskConfig
@@ -78,6 +78,23 @@ def gripper_opening(project: Project, cfg: RobotConfig) -> float | None:
     return min(openings) if openings else None
 
 
+def _measured_opening(project: Project, cfg: RobotConfig) -> float | None:
+    """URDF のグリッパ（SimReady でない）の開いた姿勢での、指の衝突形状の間隔 [m]。測れなければ None。"""
+    from urdf2vla.urdf import analysis as A
+    from urdf2vla.urdf.parser import parse_urdf
+
+    if len(cfg.grippers) != 1 or cfg.grippers[0].simready:
+        return None
+    g = cfg.grippers[0]
+    meta = project.read_generated("robot_metadata.yaml")
+    resolved = (meta.get("meshes") or {}).get("resolved") or {}
+    try:
+        model = parse_urdf(cfg.asset.source_path)
+        return A.finger_gap(model, g.joints, g.open, resolved, g.mimic, g.leader)
+    except Exception:  # noqa: BLE001 - 測れなければ従来どおり
+        return None
+
+
 # --------------------------------------------------------------------------- configure_task
 
 
@@ -121,6 +138,9 @@ def configure_task(project: Project, opts: dict, result: SkillResult, log) -> No
     keys = list(spec.get("objects") or catalog.DEFAULT_OBJECTS)
     container = spec.get("container", catalog.DEFAULT_CONTAINER)
     opening = gripper_opening(project, cfg)
+    user_open = project.answers().get("grippers.0.max_opening")
+    if user_open is not None:
+        opening = float(user_open)  # ユーザが確かめた開き幅（下の質問への回答）
     objs, dropped = [], []
     for key in keys:
         if key == "cube":
@@ -136,12 +156,34 @@ def configure_task(project: Project, opts: dict, result: SkillResult, log) -> No
             continue
         objs.append(ObjectConfig(key=a.key, name=a.name, asset=a.url, variants=dict(a.variants), scale=a.scale,
                                  size=a.scaled_size, bottom=a.scaled_bottom, box=a.box))  # fmt: skip
+    if dropped and user_open is None:
+        # 指の可動量から推定した開き幅で物体を除くときは、指の衝突形状からも開き幅を測る。食い違えばどちらかを決めず、質問する
+        measured = _measured_opening(project, cfg)
+        if measured is not None and opening and abs(measured - opening) > 0.1 * opening:
+            result.ask(
+                Question(
+                    key="grippers.0.max_opening",
+                    prompt=(
+                        f"グリッパの開き幅の推定が 2 つあり、食い違っています: 指の可動量の和 {opening * 100:.1f} cm / "
+                        f"開いた姿勢での指の衝突形状の間隔 {measured * 100:.1f} cm。開き幅 [m] を答えてください"
+                        "（実機の仕様・実測が分かればその値）。この値で物体が入るかを決めます。"
+                    ),
+                    candidates=[round(opening, 4), round(measured, 4)],
+                    reason=f"開き幅 {opening * 100:.1f} cm では次の物体が除かれます: {', '.join(dropped)}",
+                )
+            )
+            result.data = {"gripper_opening_estimates_m": {"joint_travel": round(opening, 4), "collision_gap_at_open": measured}}
+            return
     if dropped:
         result.warnings.append(
             f"グリッパの開き（{opening * 100:.1f} cm）に入らない物体を除きました: {', '.join(dropped)}。"
         )
     if not objs:
-        result.fail(f"グリッパの開き（{(opening or 0) * 100:.1f} cm）に入る物体がありません。task.objects に小さい物体（例: cube, lime）を選んでください。")
+        # 開き幅は URDF（指の可動範囲）からの見積もり。URDF が実物と違うのか、物体が大きいのかは、ここでは決められない
+        result.fail(
+            f"グリッパの開き（{(opening or 0) * 100:.1f} cm）に入る物体がありません。開き幅は URDF の指の可動範囲から求めた値です。"
+            "`urdf2vla diagnose` で、この開き幅がグリッパの仕様と合っているかの確かめ方を見てください。"
+        )
         return
     box = None
     if container not in (None, "disc"):
@@ -223,7 +265,7 @@ def configure_task(project: Project, opts: dict, result: SkillResult, log) -> No
         result.warnings.append(
             "手先を真下に向けて届かない点が作業域に残っています: "
             + ", ".join(f"({p[0]:.2f}, {p[1]:.2f}, {p[2]:.2f})" for p in unreachable)
-            + "。overrides.task で台・置き場所を動かすか、短いグリッパを選んでください。"
+            + "。この点に置いた物体・置き場所では、スクリプトの把持が失敗します（`urdf2vla view` で台と腕の位置を確かめられます）。"
         )
     task = TaskConfig(
         table=TableConfig(center=[round(wx, 3), round(cy, 3)], size=[round(size_x, 3), round(size_y, 3), 0.05], top_z=round(top_z, 3)),

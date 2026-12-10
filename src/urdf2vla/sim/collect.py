@@ -25,12 +25,13 @@ import time
 
 import torch
 
+from urdf2vla.dataset_compat import DATASET_FORMAT  # HDF5 の urdf2vla_format（上の説明。値は dataset_compat に 1 か所）
 from urdf2vla.project import Project, dump_yaml
 from urdf2vla.result import SkillResult
 
 FROZEN_TOLERANCE = 0  # 腕が動いているのに画像が完全に同じだった step 数の許容
 REPLAY_TOLERANCE = 0.02  # ラベル再生時の arm 関節の追従誤差の許容 [rad]
-DATASET_FORMAT = 2  # HDF5 の urdf2vla_format（上の説明）
+
 STALE_FIRST_FRAME_RATIO = 4.0  # 最初の 2 フレームの差が、続くフレーム間の差の何倍を超えたら「reset 前の画像」とみなすか
 
 
@@ -153,6 +154,13 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
     device_kind = args.device or c.teleop.device
     num_demos = int(args.num_demos)
     max_attempts = int(args.max_attempts) or num_demos * 3
+    path = project.root / "datasets" / f"{args.dataset}.hdf5"
+    from urdf2vla.sim.preflight import collect_append_check, dataset_attrs
+
+    cfg_attrs = dataset_attrs(c)
+    # 追記の可否は sim/entry.py が Isaac Sim を起動する前にも調べる（preflight）。ここでは同じ判定をもう一度行う（local の実行や直接の呼び出しのため）
+    if not collect_append_check(project, args, result, c):
+        return
     env, env_id = make_env(c, "teleop")
     torch.manual_seed(int(args.seed))  # 環境の作成（Isaac Lab）が乱数の種を設定し直すので、その後で設定する
     view = SimView(env, c.robot, c.task, c.vla, project_root=project.root)
@@ -162,25 +170,15 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
     cams = [i.camera for i in c.vla.images]
     max_step = c.teleop.scripted_max_step if device_kind == "scripted" else c.teleop.pos_step
 
-    out_dir = project.root / "datasets"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    path = out_dir / f"{args.dataset}.hdf5"
+    path.parent.mkdir(parents=True, exist_ok=True)
     h5 = h5py.File(path, "a")
     data = h5.require_group("data")
     start_idx = len([k for k in data.keys() if k.startswith("demo_")])
     data.attrs.update(
         {
-            "urdf2vla_format": DATASET_FORMAT,
-            "robot_name": c.robot.robot_name,
+            **cfg_attrs,
             "env_id": env_id,
-            "fps": c.vla.control_hz,
-            "render_fix": c.task.render_fix,
-            "state_names": json.dumps(c.vla.state.names),
-            "action_names": json.dumps(c.vla.action.names),
             "joint_names_sim_order": json.dumps(view.robot.joint_names),
-            "cameras": json.dumps({cam.name: cam.model_dump(mode="json") for cam in c.cameras.cameras}),
-            "task": json.dumps(c.task.model_dump(mode="json")),
-            "vla_interface": json.dumps(c.vla.model_dump(mode="json")),
             "language_instruction": c.vla.language_instruction,
         }
     )
@@ -303,7 +301,7 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
         if frozen > FROZEN_TOLERANCE:
             result.fail(
                 f"カメラ画像が更新されていない step が {frozen} 回ありました（腕は動いていた）。"
-                "このまま学習すると画像を使えないモデルになります。overrides.task.render_fix: true を試してください。"
+                "このまま学習すると画像を使えないモデルになります。原因の候補（描画の更新・カメラの取り付け先）を `urdf2vla diagnose` で確かめてください。"
             )
             break
         jump = max((_first_frame_jump(buf.data.get(f"obs/images/{n}", [])) for n in cams), default=0.0)
