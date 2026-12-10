@@ -39,7 +39,7 @@ def test_sim_entry_passes_livestream_configuration_to_kit(monkeypatch, skill, op
         entry.main()
 
 
-@pytest.mark.parametrize("skill", ["launch_sim", "collect_dataset", "generate_mimic"])
+@pytest.mark.parametrize("skill", ["launch_sim", "collect_dataset", "record_source_demos", "generate_mimic"])
 @pytest.mark.parametrize("options", [["--public-ip", "203.0.113.5"], ["--livestream", "--public-ip", "203.0.113.5"]])
 def test_public_ip_needs_livestream_1(capsys, skill, options):
     assert cli.main([skill, *options]) == 1
@@ -48,7 +48,7 @@ def test_public_ip_needs_livestream_1(capsys, skill, options):
     assert "--public-ip" in result["errors"][0]
 
 
-@pytest.mark.parametrize("skill", ["launch_sim", "collect_dataset", "generate_mimic"])
+@pytest.mark.parametrize("skill", ["launch_sim", "collect_dataset", "record_source_demos", "generate_mimic"])
 @pytest.mark.parametrize("options", [["--livestream", "1"], ["--livestream", "1", "--public-ip"]])  # 後者は空の $IP
 def test_public_ip_is_detected_when_omitted(capsys, monkeypatch, skill, options):
     monkeypatch.setattr(cli, "_detect_public_ip", lambda: "203.0.113.9")
@@ -146,3 +146,88 @@ def test_generate_mimic_streams_only_the_source_demos(tmp_path, capsys, monkeypa
     assert src_extra[-4:] == ["--livestream", "1", "--public-ip", "203.0.113.5"]
     assert [n for n, _, _ in rest] == ["mimic_generate", "collect_dataset"]
     assert all("--livestream" not in extra and timeout == 60.0 for _, extra, timeout in rest)
+
+
+def _mimic_calls(tmp_path, capsys, monkeypatch):
+    """Mimic の工程の Isaac Sim の実行を記録するだけにした、物体 1 つ + 容器のプロジェクト。"""
+    from test_task import _configure
+
+    from urdf2vla.result import SkillResult
+    from urdf2vla.skills import mimic
+
+    _configure(tmp_path, capsys, {"objects": ["color_cube"], "container": "klt_bin"})
+    calls = []
+
+    def run_sim_skill(sim, name, project, extra, log_path, timeout):
+        calls.append((name, extra, timeout))
+        r = SkillResult(skill=name)
+        r.data = {"saved": 2, "generated_successes": 1, "trials": 1}
+        return r
+
+    monkeypatch.setattr(mimic, "load_runtime", lambda kind: object())
+    monkeypatch.setattr(mimic, "run_sim_skill", run_sim_skill)
+    return tmp_path / "proj", calls
+
+
+def _call(skill_name, proj, opts):
+    import logging
+
+    from urdf2vla.project import Project
+    from urdf2vla.registry import SKILLS
+    from urdf2vla.result import SkillResult
+
+    result = SkillResult(skill=skill_name)
+    SKILLS[skill_name].func(Project(proj), opts, result, logging.getLogger("test"))
+    return result
+
+
+def test_record_source_demos_runs_only_the_source_step_and_streams_it(tmp_path, capsys, monkeypatch):
+    """テレオペ（元のデモの記録）だけの工程。配信して、終わるまで待つ。"""
+    proj, calls = _mimic_calls(tmp_path, capsys, monkeypatch)
+    opts = {"device": "keyboard", "num_demos": 2, "dataset": "demos", "seed": 0, "timeout": 60.0, "livestream": 1, "public_ip": "203.0.113.5"}
+    result = _call("record_source_demos", proj, opts)
+    assert result.status == "ok", result.errors
+    assert result.next == ["generate_mimic"] and result.data["saved"] == 2
+    [(name, extra, timeout)] = calls
+    assert name == "mimic_source" and timeout is None
+    assert extra == ["--dataset", "demos", "--seed", "0", "--source-demos", "2", "--source-device", "keyboard",
+                     "--livestream", "1", "--public-ip", "203.0.113.5"]  # fmt: skip
+    err = capsys.readouterr().err
+    assert "1/1 元のデモを記録しています" in err and "配信クライアント" in err
+
+
+def test_generate_mimic_reuses_the_recorded_source_demos(tmp_path, capsys, monkeypatch):
+    """--source-device を省くと、record_source_demos の元のデモを使い、生成と記録だけを行う（テレオペをやり直さない）。"""
+    proj, calls = _mimic_calls(tmp_path, capsys, monkeypatch)
+    assert _call("record_source_demos", proj, {"device": "scripted", "num_demos": 2, "dataset": "demos", "seed": 0, "timeout": 60.0}).status == "ok"
+    (proj / "datasets").mkdir(exist_ok=True)
+    (proj / "datasets" / "demos_mimic_src.hdf5").write_bytes(b"")
+    (proj / "logs" / "latest_record_source_demos.json").write_text(json.dumps({"data": {"saved": 2}}))
+    calls.clear()
+    capsys.readouterr()
+    opts = {"source_demos": 10, "trials": 5, "dataset": "demos", "seed": 0, "timeout": 60.0}
+    result = _call("generate_mimic", proj, opts)
+    assert result.status == "ok", result.errors
+    assert [n for n, _, _ in calls] == ["mimic_generate", "collect_dataset"]
+    assert result.data["summary"]["source_demos"] == 2 and result.data["summary"]["source_reused"] is True
+    err = capsys.readouterr().err
+    assert "datasets/demos_mimic_src.hdf5" in err and "1/2" in err and "2/2" in err
+
+    calls.clear()  # --source-device を付ければ、今までどおり集め直す
+    result = _call("generate_mimic", proj, {**opts, "source_device": "scripted"})
+    assert [n for n, _, _ in calls] == ["mimic_source", "mimic_generate", "collect_dataset"]
+
+
+def test_generate_mimic_refuses_source_demos_older_than_the_teleop_setup(tmp_path, capsys, monkeypatch):
+    import os
+
+    proj, calls = _mimic_calls(tmp_path, capsys, monkeypatch)
+    src = proj / "datasets" / "demos_mimic_src.hdf5"
+    src.parent.mkdir(exist_ok=True)
+    src.write_bytes(b"")
+    teleop = proj / "generated" / "teleop.yaml"
+    teleop.write_text("{}\n")
+    os.utime(src, (teleop.stat().st_mtime - 60, teleop.stat().st_mtime - 60))
+    result = _call("generate_mimic", proj, {"source_demos": 10, "trials": 5, "dataset": "demos", "seed": 0, "timeout": 60.0})
+    assert result.status == "error" and "record_source_demos" in result.errors[0]
+    assert calls == []

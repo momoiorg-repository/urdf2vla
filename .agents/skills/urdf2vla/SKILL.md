@@ -74,8 +74,9 @@ urdf2vla skills --json              # Skill 一覧（phase・入出力・前提�
 9. `collect_dataset --device scripted --num-demos N` — 自動操作で収集（人の操作は不要）。
    人が操作したいと言われたら `--device socket`（ユーザに別の端末で `urdf2vla teleop-keys` を実行してもらう）か
    `--device keyboard --livestream`（WebRTC の画面にフォーカスしてキー操作）。Brev などの公開の endpoint 越しでは
-   `launch_sim` と同じく `--livestream 1 --public-ip <IPv4>`。`generate_mimic --source-device keyboard` も同じ引数で、
-   元のデモの工程だけを配信する。
+   `launch_sim` と同じく `--livestream 1 --public-ip <IPv4>`。Mimic の元のデモのテレオペは `record_source_demos --device keyboard`
+   （同じ配信の引数）で記録し、`generate_mimic`（`--source-device` なし）がそれを使って生成・記録する。生成だけをやり直すときに
+   テレオペをやり直させない。`generate_mimic --source-device ...` は 1〜3 を続けて実行する（scripted の確認用）。
    失敗したときは `build/collect_report.yaml` の `episodes`（`object_lift_m` = 物体が持ち上がったか、`object_to_target_m` など）と
    `snapshots/collect_fail_*.png` を見て、把持の失敗か置き場所の失敗かをユーザに説明する。
    把持の高さなどの調整は `project.yaml` の `overrides.teleop`（例: `grasp_height_offset: -0.01`）で行い、何を変えたか報告する。
@@ -136,7 +137,7 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
 - 双腕ロボットでは、VLA の state / action に両腕の関節と両グリッパを含める。`configure_camera` の `wrist` は腕ごとに
   展開されるため、既定のカメラは 4 台（左右の手先 + 左右の外部カメラ）。台は左右の肩の中央に置かれる。
   scripted 収集は物体に近い方の腕を使い、もう一方は初期姿勢のままグリッパを開いて保持する（既定の配置では毎回同じ腕）。
-  双腕では scripted 収集は設定の確認用。データは、ユーザが teleop で数個のデモを記録し（`generate_mimic --source-device socket`、
+  双腕では scripted 収集は設定の確認用。データは、ユーザが teleop で数個のデモを記録し（`record_source_demos --device socket`、
   別の端末で `urdf2vla teleop-keys`。N で腕を切替）、Mimic で増やす。Mimic は元のデモで掴んだ腕が作業し、もう一方は止まったまま
   （元のデモはすべて同じ腕で。混ざるとエラー）。scripted がうまくいかないロボット（OpenArm・Dual Scorpion など）で scripted の
   成功率を上げようとしない。`evaluate_vla --droid` は単腕だけ。2 本の腕をつなぐ root link に質量がないと

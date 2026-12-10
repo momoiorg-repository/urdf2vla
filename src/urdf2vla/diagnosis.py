@@ -65,7 +65,7 @@ def _round(v: Any) -> Any:
 
 
 # データを記録し直す工程。記録し直す直し方は、記録済みのデモを使わなくするので、いつもユーザに確認してから当てる
-RERECORD_STEPS = ("collect_dataset", "generate_mimic")
+RERECORD_STEPS = ("collect_dataset", "record_source_demos", "generate_mimic")
 
 
 def _cand(cid: str, cause: str, support: str, supported_by=(), against=(), how_to_check: str = "", fix: str = "",

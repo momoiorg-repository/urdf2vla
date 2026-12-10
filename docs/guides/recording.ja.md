@@ -104,16 +104,22 @@ task:
 Franka で試すなら、この設定と 60 秒の操作時間が入った例から作れます: `urdf2vla init projects/franka --from examples/franka/project_mimic.yaml`。
 
 ```bash
-# 元のデモを自分で記録する: 別の端末で `urdf2vla teleop-keys` を実行する
-urdf2vla generate_mimic --project projects/myrobot --source-device socket --source-demos 5 --trials 100
-# スクリプトに記録させる（最初に流れを試すとき）
-urdf2vla generate_mimic --project projects/myrobot --source-demos 10 --trials 100
+# 1. 元のデモを自分で記録する（テレオペ）: socket なら別の端末で `urdf2vla teleop-keys` を実行する
+urdf2vla record_source_demos --project projects/myrobot --device socket --num-demos 5
+# 2・3. 記録した元のデモから Mimic で生成し、画像付きで記録する（テレオペをやり直さずに何度でも試せる）
+urdf2vla generate_mimic --project projects/myrobot --trials 100
+
+# 1〜3 を 1 つのコマンドで: スクリプトに記録させる（最初に流れを試すとき）
+urdf2vla generate_mimic --project projects/myrobot --source-device scripted --source-demos 10 --trials 100
 ```
+
+`generate_mimic` は、`--source-device` を省くと `record_source_demos` が記録した元のデモ（`datasets/<名前>_mimic_src.hdf5`）を
+使い、なければスクリプトで集めます。`setup_teleoperation` をやり直した後は、元のデモも記録し直します（古いと止まります）。
 
 1. **元のデモ** — `--source-demos` 個の成功したエピソードを、Mimic が使う姿勢と一緒に記録します
    （`datasets/demos_mimic_src.hdf5`）。既定ではスクリプトが記録し、`--source-device socket`（`urdf2vla teleop-keys` からの
-   キー入力）か `keyboard` では自分で操作して記録します。`keyboard` では `--livestream`（クラウドの VM なら
-   `--livestream 1 --public-ip <IPv4>`）を付けると、この工程だけを配信します。物体を容器に置いて離したエピソードだけを
+   キー入力）か `keyboard` では自分で操作して記録します（`record_source_demos --device` も同じ）。`keyboard` では
+   `--livestream`（クラウドの VM なら `--livestream 1`）を付けると、この工程だけを配信します。物体を容器に置いて離したエピソードだけを
    使います。R でエピソードをやり直し、Esc で終わります。
 2. **生成** — Mimic が、物体を毎回新しい位置に置いて `--trials` 回試し、成功したものを残します
    （`datasets/demos_mimic_gen.hdf5`。行動だけ）。

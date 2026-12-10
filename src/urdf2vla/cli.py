@@ -334,7 +334,7 @@ def _livestream_problem(mode: int | None, public_ip: str | None) -> str | None:
 
 def run_skill(name: str, args) -> int:
     spec = SKILLS[name]
-    if name in ("launch_sim", "collect_dataset", "generate_mimic"):
+    if name in ("launch_sim", "collect_dataset", "record_source_demos", "generate_mimic"):
         if args.livestream == 1 and not args.public_ip:
             args.public_ip = _detect_public_ip()
             if args.public_ip is None:

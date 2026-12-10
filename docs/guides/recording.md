@@ -107,16 +107,23 @@ task:
 To try it with the Franka, start from the example that already has this task and a 60-second episode: `urdf2vla init projects/franka --from examples/franka/project_mimic.yaml`.
 
 ```bash
-# record the source demonstrations yourself: run `urdf2vla teleop-keys` in a second terminal
-urdf2vla generate_mimic --project projects/myrobot --source-device socket --source-demos 5 --trials 100
-# or let the scripted controller record them (a quick first test)
-urdf2vla generate_mimic --project projects/myrobot --source-demos 10 --trials 100
+# 1. record the source demonstrations yourself (teleop): with socket, run `urdf2vla teleop-keys` in a second terminal
+urdf2vla record_source_demos --project projects/myrobot --device socket --num-demos 5
+# 2-3. generate with Mimic from those demonstrations and record with images (rerun as often as you like, no new teleop)
+urdf2vla generate_mimic --project projects/myrobot --trials 100
+
+# all three steps in one command, with the scripted controller (a quick first test)
+urdf2vla generate_mimic --project projects/myrobot --source-device scripted --source-demos 10 --trials 100
 ```
+
+Without `--source-device`, `generate_mimic` uses the source demonstrations that `record_source_demos` recorded
+(`datasets/<name>_mimic_src.hdf5`), or collects them with the scripted controller if there are none. After you rerun
+`setup_teleoperation`, record the source demonstrations again (`generate_mimic` stops on older ones).
 
 1. **Source demonstrations** — `--source-demos` successful episodes, recorded with the poses Mimic needs
    (`datasets/demos_mimic_src.hdf5`). By default the scripted controller records them; with `--source-device socket`
-   (keys from `urdf2vla teleop-keys`) or `keyboard` you record them yourself. With `keyboard`, add `--livestream`
-   (on a cloud VM, `--livestream 1 --public-ip <IPv4>`) to stream this step only. Only episodes that put the object in
+   (keys from `urdf2vla teleop-keys`) or `keyboard` you record them yourself (the same for `record_source_demos --device`).
+   With `keyboard`, add `--livestream` (on a cloud VM, `--livestream 1`) to stream this step only. Only episodes that put the object in
    the container and let go of it count. Press R to retry an episode and Esc to stop.
 2. **Generation** — Mimic tries `--trials` new episodes, each with the object at a new random position, and keeps
    the successful ones (`datasets/demos_mimic_gen.hdf5`, actions only).
