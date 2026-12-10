@@ -24,7 +24,7 @@ LIVESTREAM_ARGS = (
         "const": 2,
         "help": "Kit を WebRTC で配信する（1: リモート接続、2: ローカル・プライベート接続。値の省略時は 2）",
     }),
-    Arg(("--public-ip",), {"help": "--livestream 1 でクライアントが接続する VM の IPv4 アドレス"}),
+    Arg(("--public-ip",), {"nargs": "?", "help": "--livestream 1 でクライアントが接続する VM の IPv4 アドレス（省略すると自動で調べる）"}),
 )
 
 

@@ -212,6 +212,8 @@ After `import_robot` succeeds, run the command for your connection from the urdf
     Replace `STREAM_IPV4` with a public endpoint IPv4 address that the workstation can reach on both public ports.
     If Brev lists an endpoint as a hostname and port, look up the hostname alone on the VM with `getent ahostsv4 PUBLIC_HOSTNAME`.
     Mode `1` selects the Kit visualizer and advertises the address to the client.
+    If you leave out `--public-ip`, urdf2vla looks up the VM's public IPv4 address and prints it on the terminal.
+    On a Brev VM that is usually the right address; pass `--public-ip` only when the public ports live on another address.
 
     ```bash
     urdf2vla launch_sim --project projects/brev_franka --livestream 1 --public-ip STREAM_IPV4

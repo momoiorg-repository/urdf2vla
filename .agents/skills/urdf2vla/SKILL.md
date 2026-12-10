@@ -64,6 +64,7 @@ urdf2vla skills --json              # Skill 一覧（phase・入出力・前提�
    同じマシンか同じ LAN・VPN から見るなら `urdf2vla launch_sim --project P --livestream`（モード 2）。
    Brev などのクラウドの VM に公開の endpoint 越しに接続するなら `--livestream 1 --public-ip <IPv4>`
    （クライアントが接続する VM の公開 IPv4。ホスト名しかなければ VM で `getent ahostsv4 <ホスト名>`）。
+   `--public-ip` を省略すると、VM の外から見える IPv4 を自動で調べて端末に出す（`[urdf2vla] 配信の接続先: …`）。
    49100/TCP と 47998/UDP を接続元の IP に絞って開ける必要がある（手順は docs/guides/brev.ja.md の「Isaac Sim の Kit ビューポートを配信する」）
 
 ## Phase 2 の流れ（データ収集）

@@ -40,12 +40,68 @@ def test_sim_entry_passes_livestream_configuration_to_kit(monkeypatch, skill, op
 
 
 @pytest.mark.parametrize("skill", ["launch_sim", "collect_dataset", "generate_mimic"])
-@pytest.mark.parametrize("options", [["--livestream", "1"], ["--public-ip", "203.0.113.5"]])
-def test_public_mode_and_ipv4_are_required_together(capsys, skill, options):
+@pytest.mark.parametrize("options", [["--public-ip", "203.0.113.5"], ["--livestream", "--public-ip", "203.0.113.5"]])
+def test_public_ip_needs_livestream_1(capsys, skill, options):
     assert cli.main([skill, *options]) == 1
     result = json.loads(capsys.readouterr().out)
     assert result["status"] == "error"
     assert "--public-ip" in result["errors"][0]
+
+
+@pytest.mark.parametrize("skill", ["launch_sim", "collect_dataset", "generate_mimic"])
+@pytest.mark.parametrize("options", [["--livestream", "1"], ["--livestream", "1", "--public-ip"]])  # 後者は空の $IP
+def test_public_ip_is_detected_when_omitted(capsys, monkeypatch, skill, options):
+    monkeypatch.setattr(cli, "_detect_public_ip", lambda: "203.0.113.9")
+    seen = {}
+
+    def stop(args):  # 検証の後、プロジェクトを開くところで止める
+        seen["public_ip"] = args.public_ip
+        raise SystemExit(0)
+
+    monkeypatch.setattr(cli, "_project", stop)
+    with pytest.raises(SystemExit):
+        cli.main([skill, *options])
+    assert seen["public_ip"] == "203.0.113.9"
+    assert "配信の接続先: 203.0.113.9" in capsys.readouterr().err
+
+
+def test_public_ip_detection_failure_fails_as_json(capsys, monkeypatch):
+    monkeypatch.setattr(cli, "_detect_public_ip", lambda: None)
+    assert cli.main(["launch_sim", "--livestream", "1"]) == 1
+    result = json.loads(capsys.readouterr().out)
+    assert result["status"] == "error" and "--public-ip <IPv4>" in result["errors"][0]
+
+
+def test_detect_public_ip_uses_the_environment_then_the_services(monkeypatch):
+    import urllib.request
+
+    monkeypatch.setenv("URDF2VLA_PUBLIC_IP", "198.51.100.4")
+    assert cli._detect_public_ip() == "198.51.100.4"
+    monkeypatch.delenv("URDF2VLA_PUBLIC_IP")
+    answers = iter([OSError("offline"), b"2001:db8::1\n", b"203.0.113.20\n"])
+
+    class Response:
+        def __init__(self, body):
+            self.body = body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def read(self, n):
+            return self.body[:n]
+
+    def urlopen(url, timeout):
+        answer = next(answers)
+        if isinstance(answer, Exception):
+            raise answer
+        return Response(answer)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    monkeypatch.setattr(cli, "_PUBLIC_IP_SERVICES", ("a", "b", "c"))
+    assert cli._detect_public_ip() == "203.0.113.20"  # 失敗と IPv6 は飛ばす
 
 
 @pytest.mark.parametrize("address", ["brev-host.example", "203.0.113.256", "2001:db8::1"])

@@ -295,10 +295,32 @@ def cmd_teleop_keys(args) -> int:
     return 0
 
 
+_PUBLIC_IP_SERVICES = ("https://checkip.amazonaws.com", "https://api.ipify.org")
+
+
+def _detect_public_ip() -> str | None:
+    """--livestream 1 で --public-ip がないとき、クライアントが接続する IPv4 を調べる（調べられなければ None）。
+    環境変数 URDF2VLA_PUBLIC_IP があればそれ、なければ外から見えるアドレスを返すサービスに聞く（クラウドの VM の公開 IP）。"""
+    import urllib.request
+
+    env = os.environ.get("URDF2VLA_PUBLIC_IP", "").strip()
+    if env:
+        return env
+    for url in _PUBLIC_IP_SERVICES:
+        try:
+            with urllib.request.urlopen(url, timeout=5) as response:  # 固定の https の URL
+                text = response.read(64).decode("ascii", "replace").strip()
+            ipaddress.IPv4Address(text)
+            return text
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def _livestream_problem(mode: int | None, public_ip: str | None) -> str | None:
     """--livestream / --public-ip の組み合わせの誤り（なければ None）。"""
     if (mode == 1) != (public_ip is not None):
-        return "--livestream 1 と --public-ip <IPv4> は一緒に指定してください。"
+        return "--public-ip は --livestream 1 と一緒に使います。"
     if public_ip is not None:
         try:
             ipaddress.IPv4Address(public_ip)
@@ -313,6 +335,13 @@ def _livestream_problem(mode: int | None, public_ip: str | None) -> str | None:
 def run_skill(name: str, args) -> int:
     spec = SKILLS[name]
     if name in ("launch_sim", "collect_dataset", "generate_mimic"):
+        if args.livestream == 1 and not args.public_ip:
+            args.public_ip = _detect_public_ip()
+            if args.public_ip is None:
+                result = SkillResult(skill=name)
+                result.fail("--livestream 1 の接続先（この VM の公開 IPv4）を自動で調べられませんでした。--public-ip <IPv4> で指定してください。")
+                return _emit(result)
+            print(f"[urdf2vla] 配信の接続先: {args.public_ip}（自動で調べました。配信クライアントの Server に入れます。違うときは --public-ip <IPv4>）", file=sys.stderr)
         problem = _livestream_problem(args.livestream, args.public_ip)
         if problem:
             result = SkillResult(skill=name)
