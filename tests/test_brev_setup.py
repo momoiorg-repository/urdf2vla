@@ -94,3 +94,57 @@ exit "$DOWNLOAD_EXIT"
     assert result.stdout == ("v1.2.3\n" if download_exit == 0 else "")
     assert (tmp_path / "url").read_text().strip().endswith("/v1.2.3/docker/brev_setup.sh")
     assert not Path((tmp_path / "download").read_text().strip()).exists()
+
+
+STUBS = {
+    # modinfo: この kernel 用の module の版（MODINFO_VERSION）
+    "modinfo": 'echo "${MODINFO_VERSION:-580.196.11}"',
+    # lsmod / rmmod / modprobe: $T/modules に読み込まれた module を 1 行ずつ。RMMOD_FAIL の module は外せない
+    "lsmod": 'echo "Module Size Used"; sed "s/$/ 1 0/" "$T/modules"',
+    "rmmod": 'echo "rmmod $1" >> "$T/calls"; [[ "$1" != "${RMMOD_FAIL:-}" ]] || exit 1; grep -vx "$1" "$T/modules" > "$T/m" || true; mv "$T/m" "$T/modules"',
+    "modprobe": 'echo "modprobe $1" >> "$T/calls"; echo "$1" >> "$T/modules"; [[ "$1" != nvidia ]] || echo new > "$T/kernel"',
+    # nvidia-smi: 新しい module が読み込まれたら 580、それまでは userspace と合わずに失敗する
+    "nvidia-smi": '[[ "$(cat "$T/kernel")" == new ]] && echo 580.196.11 || exit 9',
+    "systemctl": 'echo "systemctl $*" >> "$T/calls"; [[ "$1" != is-active ]] || [[ "$3" == nvidia-persistenced ]]',
+    "nvidia-modprobe": "true",
+    "fuser": 'echo "/dev/nvidia0: 1234"',
+}
+
+
+def reload(tmp_path: Path, **env: str) -> tuple[int, list[str], str]:
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for name, body in STUBS.items():
+        (bin_dir / name).write_text("#!/bin/bash\n" + body + "\n")
+        (bin_dir / name).chmod(0o755)
+    (tmp_path / "modules").write_text("nvidia_uvm\nnvidia_drm\nnvidia_modeset\nnvidia\n")
+    (tmp_path / "kernel").write_text("old\n")
+    (tmp_path / "calls").write_text("")
+    script = f"URDF2VLA_SETUP_SOURCE_ONLY=1 source {SCRIPT}; set +e; reload_driver; echo rc=$?"
+    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=30,
+                       env={"PATH": f"{bin_dir}:/usr/bin:/bin", "T": str(tmp_path), **env})  # fmt: skip
+    rc = int(r.stdout.strip().splitlines()[-1].removeprefix("rc="))
+    return rc, (tmp_path / "calls").read_text().splitlines(), r.stdout + r.stderr
+
+
+def test_reload_driver_swaps_the_kernel_module_without_a_reboot(tmp_path: Path):
+    rc, calls, out = reload(tmp_path)
+    assert rc == 0, out
+    removed = [c.split()[1] for c in calls if c.startswith("rmmod")]
+    assert removed == ["nvidia_uvm", "nvidia_drm", "nvidia_modeset", "nvidia"]  # 使う側から外す
+    assert calls.index("systemctl stop nvidia-persistenced") < calls.index("rmmod nvidia_uvm")
+    assert calls.index("modprobe nvidia") < calls.index("systemctl start nvidia-persistenced")
+
+
+def test_reload_driver_gives_up_and_restarts_services_when_a_module_is_busy(tmp_path: Path):
+    rc, calls, out = reload(tmp_path, RMMOD_FAIL="nvidia_drm")
+    assert rc == 1
+    assert not any(c.startswith("modprobe") for c in calls)
+    assert calls[-1] == "systemctl start nvidia-persistenced"
+    assert "GPU を使っているもの" in out
+
+
+def test_reload_driver_needs_the_new_module_for_this_kernel(tmp_path: Path):
+    rc, calls, out = reload(tmp_path, MODINFO_VERSION="570.172.08")
+    assert rc == 1
+    assert calls == []  # サービスも module も触らない
