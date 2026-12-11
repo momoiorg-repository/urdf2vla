@@ -28,6 +28,7 @@ _STEP_TEXT = {  # 工程ごとに端末（stderr）に出す案内。結果の J
     "collect_dataset": "生成したデモを画像付きで記録しています",
 }
 _CONNECT_HINT = "[urdf2vla] Isaac Sim の起動に 30 秒〜1 分かかります。その後、配信クライアントで接続してください"
+_RECONNECT_HINT = "[urdf2vla] 前の工程の配信は終わりました。Isaac Sim の起動（30 秒〜1 分）の後、配信クライアントでもう一度接続してください"
 
 
 def _mimic_problem(project: Project) -> str | None:
@@ -65,9 +66,11 @@ def _run_steps(project: Project, steps: list[tuple[str, list[str]]], timeout, re
         streaming = "--livestream" in extra
         print(f"[urdf2vla] {skill_name}: {k}/{len(steps)} {_STEP_TEXT[name]}（ログ: {project.rel(sim_log)}）", file=sys.stderr, flush=True)
         if streaming:
-            print(_CONNECT_HINT, file=sys.stderr, flush=True)
-        # 人が配信を見ながら操作する工程は、終わるまで待つ（collect_dataset --livestream と同じ）
-        r = run_sim_skill(sim, name, project, extra, sim_log, None if streaming else timeout)
+            # 工程ごとに Isaac Sim を起動し直すので、前の工程の配信は切れる
+            print(_CONNECT_HINT if k == 1 else _RECONNECT_HINT, file=sys.stderr, flush=True)
+        # 人が配信を見ながら操作する工程（元のデモ）は、終わるまで待つ（collect_dataset --livestream と同じ）。
+        # 生成と画像付きの記録は人を待たないので、配信しても時間の上限を残す
+        r = run_sim_skill(sim, name, project, extra, sim_log, None if streaming and name == "mimic_source" else timeout)
         result.outputs.update(r.outputs)
         result.outputs[f"{name}_log"] = project.rel(sim_log)
         result.warnings += r.warnings
@@ -127,7 +130,7 @@ def record_source_demos(project: Project, opts: dict, result: SkillResult, log) 
         Arg(("--dataset",), {"default": "demos", "help": "datasets/<名前>.hdf5"}),
         Arg(("--seed",), {"type": int, "default": 0}),
         Arg(("--timeout",), {"type": float, "default": 7200.0, "help": "工程ごとの秒数の上限（--livestream では元のデモの工程は無制限）"}),
-        *LIVESTREAM_ARGS,  # 元のデモを keyboard で操作するとき、その工程だけ画面を配信する
+        *LIVESTREAM_ARGS,  # すべての工程（元のデモ・生成・画像付きの記録）を配信する。工程ごとに接続し直す
     ],
 )
 def generate_mimic(project: Project, opts: dict, result: SkillResult, log) -> None:
@@ -152,8 +155,9 @@ def generate_mimic(project: Project, opts: dict, result: SkillResult, log) -> No
         device = opts.get("source_device") or "scripted"
         steps.append(("mimic_source", base + ["--source-demos", str(opts["source_demos"]), "--source-device", device] + _stream_args(opts)))
     steps += [
-        ("mimic_generate", base + ["--trials", str(opts["trials"])]),
-        ("collect_dataset", ["--device", "mimic", "--source", f"datasets/{ds}_mimic_gen.hdf5", "--dataset", ds, "--seed", str(opts["seed"])]),
+        ("mimic_generate", base + ["--trials", str(opts["trials"])] + _stream_args(opts)),
+        ("collect_dataset", ["--device", "mimic", "--source", f"datasets/{ds}_mimic_gen.hdf5", "--dataset", ds, "--seed", str(opts["seed"])]
+                            + _stream_args(opts)),
     ]  # fmt: skip
     data = _run_steps(project, steps, opts.get("timeout"), result, log, "generate_mimic")
     result.data = data

@@ -112,40 +112,34 @@ def test_public_ip_must_be_ipv4_and_fails_as_json(capsys, address):
     assert "IPv4" in result["errors"][0] and address in result["errors"][0]
 
 
-def test_generate_mimic_streams_only_the_source_demos(tmp_path, capsys, monkeypatch):
-    """配信は人が操作する元のデモの工程だけ。生成と画像付きの記録は画面なしで、工程の時間の上限も残す。"""
-    import logging
-
-    from test_task import _configure
-
-    from urdf2vla.project import Project
-    from urdf2vla.registry import SKILLS
-    from urdf2vla.result import SkillResult
-    from urdf2vla.skills import mimic
-
-    _configure(tmp_path, capsys, {"objects": ["color_cube"], "container": "klt_bin"})
-    calls = []
-
-    def run_sim_skill(sim, name, project, extra, log_path, timeout):
-        calls.append((name, extra, timeout))
-        r = SkillResult(skill=name)
-        r.data = {"saved": 1, "generated_successes": 1, "trials": 1}
-        return r
-
-    monkeypatch.setattr(mimic, "load_runtime", lambda kind: object())
-    monkeypatch.setattr(mimic, "run_sim_skill", run_sim_skill)
+def test_generate_mimic_streams_every_step(tmp_path, capsys, monkeypatch):
+    """--livestream では、元のデモ・生成・画像付きの記録のすべてを配信する。人を待つのは元のデモの工程だけで、
+    生成と記録は工程の時間の上限を残す。"""
+    proj, calls = _mimic_calls(tmp_path, capsys, monkeypatch)
     opts = {"source_demos": 1, "source_device": "keyboard", "trials": 1, "dataset": "demos", "seed": 0,
             "timeout": 60.0, "livestream": 1, "public_ip": "203.0.113.5"}  # fmt: skip
-    result = SkillResult(skill="generate_mimic")
-    SKILLS["generate_mimic"].func(Project(tmp_path / "proj"), opts, result, logging.getLogger("test"))
+    result = _call("generate_mimic", proj, opts)
     assert result.status == "ok", result.errors
     progress = capsys.readouterr().err
-    assert "1/3" in progress and "3/3" in progress and "配信クライアント" in progress
-    (src_name, src_extra, src_timeout), *rest = calls
-    assert src_name == "mimic_source" and src_timeout is None
-    assert src_extra[-4:] == ["--livestream", "1", "--public-ip", "203.0.113.5"]
-    assert [n for n, _, _ in rest] == ["mimic_generate", "collect_dataset"]
-    assert all("--livestream" not in extra and timeout == 60.0 for _, extra, timeout in rest)
+    assert "1/3" in progress and "3/3" in progress and "配信クライアントで接続" in progress
+    assert progress.count("もう一度接続") == 2
+    assert [n for n, _, _ in calls] == ["mimic_source", "mimic_generate", "collect_dataset"]
+    stream = ["--livestream", "1", "--public-ip", "203.0.113.5"]
+    assert all(extra[-4:] == stream or extra[-8:-4] == stream for _, extra, _ in calls)
+    assert [t for _, _, t in calls] == [None, 60.0, 60.0]
+
+
+def test_generate_mimic_streams_the_reused_source_too(tmp_path, capsys, monkeypatch):
+    """record_source_demos の後の generate_mimic --livestream 1 は、生成と記録を配信する。"""
+    proj, calls = _mimic_calls(tmp_path, capsys, monkeypatch)
+    (proj / "datasets").mkdir(exist_ok=True)
+    (proj / "datasets" / "demos_mimic_src.hdf5").write_bytes(b"")
+    opts = {"source_demos": 10, "trials": 5, "dataset": "demos", "seed": 0, "timeout": 60.0, "livestream": 1, "public_ip": "203.0.113.5"}
+    assert _call("generate_mimic", proj, opts).status == "ok"
+    assert [n for n, _, _ in calls] == ["mimic_generate", "collect_dataset"]
+    assert all("--livestream" in extra and timeout == 60.0 for _, extra, timeout in calls)
+    err = capsys.readouterr().err
+    assert "配信クライアントで接続" in err and "もう一度接続" in err
 
 
 def _mimic_calls(tmp_path, capsys, monkeypatch):
