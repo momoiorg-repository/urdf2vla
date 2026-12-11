@@ -76,7 +76,7 @@ urdf2vla skills --json              # Skill 一覧（phase・入出力・前提�
    `--device keyboard --livestream`（WebRTC の画面にフォーカスしてキー操作）。Brev などの公開の endpoint 越しでは
    `launch_sim` と同じく `--livestream 1 --public-ip <IPv4>`。Mimic の元のデモのテレオペは `record_source_demos --device keyboard`
    （同じ配信の引数）で記録し、`generate_mimic`（`--source-device` なし）がそれを使って生成・記録する。生成だけをやり直すときに
-   テレオペをやり直させない。`generate_mimic --livestream 1` は生成と記録も配信する（工程ごとに接続し直す）。`generate_mimic --source-device ...` は 1〜3 を続けて実行する（scripted の確認用）。
+   テレオペをやり直させない。`generate_mimic --livestream 1` は生成と記録も配信する（工程ごとに接続し直す）。`generate_mimic --num-demos N` は成功が N 個になるまで生成する（失敗が `--max-failures` 回で止める。`--trials` は試す回数で止める）。`generate_mimic --source-device ...` は 1〜3 を続けて実行する（scripted の確認用）。
    失敗したときは `build/collect_report.yaml` の `episodes`（`object_lift_m` = 物体が持ち上がったか、`object_to_target_m` など）と
    `snapshots/collect_fail_*.png` を見て、把持の失敗か置き場所の失敗かをユーザに説明する。
    把持の高さなどの調整は `project.yaml` の `overrides.teleop`（例: `grasp_height_offset: -0.01`）で行い、何を変えたか報告する。

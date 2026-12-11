@@ -110,10 +110,10 @@ To try it with the Franka, start from the example that already has this task and
 # 1. record the source demonstrations yourself (teleop): with socket, run `urdf2vla teleop-keys` in a second terminal
 urdf2vla record_source_demos --project projects/myrobot --device socket --num-demos 5
 # 2-3. generate with Mimic from those demonstrations and record with images (rerun as often as you like, no new teleop)
-urdf2vla generate_mimic --project projects/myrobot --trials 100
+urdf2vla generate_mimic --project projects/myrobot --num-demos 100
 
 # all three steps in one command, with the scripted controller (a quick first test)
-urdf2vla generate_mimic --project projects/myrobot --source-device scripted --source-demos 10 --trials 100
+urdf2vla generate_mimic --project projects/myrobot --source-device scripted --source-demos 10 --num-demos 100
 ```
 
 Without `--source-device`, `generate_mimic` uses the source demonstrations that `record_source_demos` recorded
@@ -126,13 +126,16 @@ Without `--source-device`, `generate_mimic` uses the source demonstrations that 
    With `keyboard`, add `--livestream` (on a cloud VM, `--livestream 1`) to stream it. `generate_mimic --livestream` streams
    steps 2 and 3 as well (each step starts its own Isaac Sim, so reconnect the client for each step). Only episodes that put the object in
    the container and let go of it count. Press R to retry an episode and Esc to stop.
-2. **Generation** — Mimic tries `--trials` new episodes, each with the object at a new random position, and keeps
-   the successful ones (`datasets/demos_mimic_gen.hdf5`, actions only).
+2. **Generation** — Mimic tries new episodes, each with the object at a new random position, and keeps the successful
+   ones (`datasets/demos_mimic_gen.hdf5`, actions only). It stops at `--num-demos` successes (default 10) or at
+   `--max-failures` failures (default twice `--num-demos`). With `--trials` instead of `--num-demos` it stops after that
+   many attempts, whatever the number of successes.
 3. **Recording** — each generated episode is replayed from its start state with the cameras on and saved like any
    other recording (`datasets/demos.hdf5`), with the same checks as `collect_dataset`.
 
-The result reports both numbers: how many of the `--trials` Mimic generated successfully, and how many of those
-replayed into the dataset. `--trials` is a fixed number of attempts, not a target number of successes.
+The result's `summary` reports the target (`target_demos`), the attempts (`attempts`), how many Mimic generated
+successfully (`generated_successes`) and how many of those replayed into the dataset (`recorded_demos`). If the
+target was not reached, `warnings` says so (record better source demonstrations or raise `--max-failures`).
 
 With the Franka example (`task: {objects: [color_cube], container: klt_bin}`), 10 source demonstrations gave
 **75 successful episodes out of 100 trials**, all 75 recorded with images, with the cube spread over the whole
