@@ -171,7 +171,12 @@ def run_generate(project: Project, args, result: SkillResult, app=None) -> None:
         print(f"[urdf2vla] mimic working arm: {c.mimic_working_arm}", flush=True)
     name = f"{args.dataset}_mimic_gen.hdf5"
     (out / name).unlink(missing_ok=True)
-    c.mimic_trials = int(args.trials)
+    target = getattr(args, "num_demos", None)
+    if target:
+        c.mimic_target = int(target)
+        c.mimic_max_failures = int(args.max_failures or 2 * c.mimic_target)
+    else:
+        c.mimic_trials = int(args.trials or 100)
     c.mimic_generate = (str(out), name)
     env, env_id = make_env(c, "teleop")
     seed = int(args.seed)
@@ -196,7 +201,8 @@ def run_generate(project: Project, args, result: SkillResult, app=None) -> None:
     n, attempts = generation.num_success, generation.num_attempts
     print(f"[urdf2vla] mimic generated {n}/{attempts} successful episodes", flush=True)
     result.outputs["mimic_generated"] = project.rel(out / name)
-    result.data = {"env_id": env_id, "trials": int(args.trials), "attempts": attempts, "generated_successes": n,
+    result.data = {"env_id": env_id, "trials": None if target else c.mimic_trials, "target_demos": c.mimic_target,
+                   "max_failures": c.mimic_max_failures, "attempts": attempts, "generated_successes": n,
                    "success_rate": round(n / attempts, 3) if attempts else 0.0, "working_arm": c.mimic_working_arm}  # fmt: skip
     if n == 0:
         result.fail("Mimic の生成で成功したエピソードがありません。")
