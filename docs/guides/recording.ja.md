@@ -119,7 +119,8 @@ urdf2vla generate_mimic --project projects/myrobot --source-device scripted --so
 1. **元のデモ** — `--source-demos` 個の成功したエピソードを、Mimic が使う姿勢と一緒に記録します
    （`datasets/demos_mimic_src.hdf5`）。既定ではスクリプトが記録し、`--source-device socket`（`urdf2vla teleop-keys` からの
    キー入力）か `keyboard` では自分で操作して記録します（`record_source_demos --device` も同じ）。`keyboard` では
-   `--livestream`（クラウドの VM なら `--livestream 1`）を付けると、この工程だけを配信します。物体を容器に置いて離したエピソードだけを
+   `--livestream`（クラウドの VM なら `--livestream 1`）を付けると配信します。`generate_mimic --livestream` は 2・3 も配信します
+   （工程ごとに Isaac Sim を起動し直すので、工程ごとに接続し直します）。物体を容器に置いて離したエピソードだけを
    使います。R でエピソードをやり直し、Esc で終わります。
 2. **生成** — Mimic が、物体を毎回新しい位置に置いて `--trials` 回試し、成功したものを残します
    （`datasets/demos_mimic_gen.hdf5`。行動だけ）。

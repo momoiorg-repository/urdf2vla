@@ -123,7 +123,8 @@ Without `--source-device`, `generate_mimic` uses the source demonstrations that 
 1. **Source demonstrations** — `--source-demos` successful episodes, recorded with the poses Mimic needs
    (`datasets/demos_mimic_src.hdf5`). By default the scripted controller records them; with `--source-device socket`
    (keys from `urdf2vla teleop-keys`) or `keyboard` you record them yourself (the same for `record_source_demos --device`).
-   With `keyboard`, add `--livestream` (on a cloud VM, `--livestream 1`) to stream this step only. Only episodes that put the object in
+   With `keyboard`, add `--livestream` (on a cloud VM, `--livestream 1`) to stream it. `generate_mimic --livestream` streams
+   steps 2 and 3 as well (each step starts its own Isaac Sim, so reconnect the client for each step). Only episodes that put the object in
    the container and let go of it count. Press R to retry an episode and Esc to stop.
 2. **Generation** — Mimic tries `--trials` new episodes, each with the object at a new random position, and keeps
    the successful ones (`datasets/demos_mimic_gen.hdf5`, actions only).
