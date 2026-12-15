@@ -68,8 +68,8 @@ On `needs_input`, each item in `questions` holds what is asked (`key`, `prompt`)
 suggestion (`suggestion`). There are three ways to answer:
 
 - Write it under `robot:` in `project.yaml`. What you write there in advance is not asked.
-- Answer with `urdf2vla answer --project … key=value` (it goes to `answers.yaml`). To take the suggestion, use
-  `key=suggested`.
+- Answer with `urdf2vla answer --project … key=value` (it goes to `answers.yaml`). To take the suggested starting
+  pose, use `robot.default_pose=suggested`.
 - Answer in [`urdf2vla view`](guides/view.md), looking at the robot in 3D (saved to the same `answers.yaml`).
 
 After answering, rerun from the step in the result's `next`. The list of questions you may get is in

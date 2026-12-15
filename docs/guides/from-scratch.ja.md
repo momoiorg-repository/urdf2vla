@@ -227,7 +227,23 @@ overrides:        # generated/ を編集せずに、生成された値を変え�
 ほかの CRX も同じスクリプトで展開できます: `bash examples/crx3ia/fetch_urdf.sh crx10ia_l`（ほかに `crx5ia`、`crx10ia`、
 `crx10ia_lp`、`crx20ia_l`、`crx30ia`）。この例のファイル（`examples/crx3ia/`）で確かめているのは CRX-3iA です。
 
-工程は上と同じです（`inspect_robot` から `import_robot`、`answer`、`launch_sim`）。CRX-3iA では次のようになります。
+工程は上と同じです。
+
+```bash
+urdf2vla inspect_robot    --project projects/crx3ia
+urdf2vla configure_robot  --project projects/crx3ia
+urdf2vla configure_task   --project projects/crx3ia
+urdf2vla configure_camera --project projects/crx3ia
+urdf2vla import_robot     --project projects/crx3ia   # needs_input: robot.default_pose
+urdf2vla answer --project projects/crx3ia robot.default_pose=suggested
+urdf2vla configure_robot  --project projects/crx3ia
+urdf2vla configure_task   --project projects/crx3ia
+urdf2vla configure_camera --project projects/crx3ia
+urdf2vla import_robot     --project projects/crx3ia
+urdf2vla launch_sim       --project projects/crx3ia
+```
+
+CRX-3iA では次のようになります。
 
 - **`configure_robot`** — 「Robotiq 2F-85 を `fanuc_flange` に取り付けます」。手先の link や指の開く向きの質問は
   出ません。グリッパの形はアセットから分かるからです。
@@ -243,7 +259,7 @@ overrides:        # generated/ を編集せずに、生成された値を変え�
   腕は FANUC の URDF から、グリッパは urdf2vla が取り付けたものです。</figcaption>
 </figure>
 
-公開したモデルのデータは、スクリプトの操作で記録しました（`--device scripted`）。
+公開したモデルのデータ（50 本）は、スクリプトの操作（`--device scripted`）で記録しました。流れを確かめるなら 10 本で:
 
 ```bash
 urdf2vla configure_vla_interface --project projects/crx3ia
