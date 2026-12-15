@@ -57,4 +57,4 @@ Skill はエージェントが urdf2vla のコマンドだけを使うように�
 
 [Franka の CLI チュートリアル](../tutorial.md)に沿って自分でコマンドを実行するか、エージェントに「Franka のチュートリアルを
 一緒に実行して」と頼んでください。繰り返し同じ手順を実行するなら [シェルスクリプトでの自動化](../reference.md#automation)、
-自分の URDF を使うなら [自分のロボットをシミュレーションする](your-robot.md)へ進んでください。
+自分のロボットで進めるなら、[FANUC CRX の事例](from-scratch.md)と[自分のロボットに当てはめる](your-robot.md)を見てください。

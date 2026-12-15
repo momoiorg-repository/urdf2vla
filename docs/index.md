@@ -3,9 +3,31 @@
 urdf2vla turns a robot URDF into a pick-and-place environment in NVIDIA Isaac Sim. Record demonstrations,
 fine-tune a Vision-Language-Action (VLA) model with GR00T, and measure how often it completes the task in simulation.
 
-## Where to start
+## Who it's for
 
-Choose where to run urdf2vla. Use [NVIDIA Brev](guides/brev.md) for a cloud GPU or [local Linux](install.md) for a machine you manage.
+The Franka, widely used in VLA research, comes with Isaac Lab tasks and public data such as DROID, so you can try a VLA
+on it right away. Most robots have none of that. FANUC's CRX collaborative arm, for example, has the robot description
+its maker publishes (xacro), but no gripper, and the pick-and-place environment to record demonstrations in is yours to
+build.
+
+urdf2vla is for robot developers who want to start VLA development with **their own robot** like that — build a
+simulation environment from the robot's description, record demonstrations, fine-tune a VLA and measure how well it
+works — without first becoming experts in Isaac Sim, Omniverse or VLA training.
+
+## How these docs are organized
+
+| Part | Contents |
+|---|---|
+| **The tool** | [How urdf2vla works](concepts.md) (steps, the JSON result, questions, `status`, `diagnose`), setup ([NVIDIA Brev](guides/brev.md), [local Linux](install.md)), [checking in the browser](guides/view.md), [troubleshooting](troubleshooting.md), [reference](reference.md) |
+| **Case studies** | [Franka](tutorial.md) (the bundled robot, from recording to training and evaluation), [FANUC CRX](guides/from-scratch.md) (your own robot, from the maker's description to demonstrations and Mimic; seven models), [published models and datasets](models.md) |
+| **Apply it to your robot** | [Bring your own robot](guides/your-robot.md) (description, gripper, questions, objects, cameras, two arms), [recording and Mimic](guides/recording.md), [training and evaluation](guides/training.md), [working with an agent](guides/claude-code.md) |
+
+If you're new: set up, run every step once with the Franka case study, read the FANUC CRX case study, then apply it to
+your own robot.
+
+## Ways to work
+
+Besides running the commands yourself, you can hand them to an agent or call them from a script.
 
 | How you want to work | Start here |
 |---|---|
@@ -13,16 +35,10 @@ Choose where to run urdf2vla. Use [NVIDIA Brev](guides/brev.md) for a cloud GPU 
 | **Ask an AI agent to run the steps** | Open the repo in [Codex or Claude Code](guides/claude-code.md) and describe your goal. The agent uses the repo's skill to run the CLI and asks you for robot-specific decisions as needed. |
 | **Automate with shell scripts** | Call the same CLI from a script and use exit codes and JSON results to decide when to continue, pause for input, or stop. See [shell script automation](reference.md#automation). |
 
-## Who it's for
-
-Robot developers who have an arm with a URDF and want to start VLA development with it — build a simulation
-environment, record demonstrations, fine-tune a VLA and measure how well it works — without first becoming experts in
-Isaac Sim, Omniverse or VLA training.
-
 ## What you can do with it
 
 - **Build a pick-and-place environment in Isaac Sim from a URDF.** urdf2vla uses the arm's reach to place the table,
-  objects, bin and cameras. You can attach or swap a gripper from NVIDIA's asset library. [Simulate your own robot](guides/your-robot.md).
+  objects, bin and cameras. You can attach or swap a gripper from NVIDIA's asset library. [Bring your own robot](guides/your-robot.md).
 - **Check the robot and cameras.** Inspect the gripper, initial pose and camera placement, and answer configuration
   questions. [Inspect the setup in the browser](guides/view.md).
 - **Record demonstrations.** Use a scripted robot controller or keyboard teleoperation, and optionally expand the

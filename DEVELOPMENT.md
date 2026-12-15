@@ -465,7 +465,7 @@ bash examples/crx3ia/fetch_urdf.sh            # ROS なし。PyPI の xacro で 
 pytest                                        # 76 passed / 4 skipped（CRX の例の試験も走る。skip は下記）
 ```
 
-FANUC の例（`docs/guides/your-robot.md` の手順。`import_robot` で初期姿勢だけ質問される）:
+FANUC の例（`docs/guides/from-scratch.md#crx3ia` の手順。`import_robot` で初期姿勢だけ質問される）:
 
 ```bash
 urdf2vla init projects/crx3ia --from examples/crx3ia/project.yaml

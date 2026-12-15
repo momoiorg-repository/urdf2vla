@@ -22,7 +22,7 @@ one per object). Each frame shows what the model sees: the wrist camera, then th
 | | |
 |---|---|
 | Hugging Face | [`umegan/urdf2vla-crx3ia-gr00t-n1.7`](https://huggingface.co/umegan/urdf2vla-crx3ia-gr00t-n1.7) (NVIDIA Open Model License) |
-| Robot | FANUC CRX-3iA (6 joints) with a Robotiq 2F-85 from NVIDIA's SimReady assets ([example](guides/your-robot.md)) |
+| Robot | FANUC CRX-3iA (6 joints) with a Robotiq 2F-85 from NVIDIA's SimReady assets ([case study](guides/from-scratch.md#crx3ia)) |
 | Cameras | wrist + left + right, 256×256 each |
 | State / action | 6 joint positions + gripper; 16 actions per call at 20 Hz |
 | Training data | 50 scripted demos (50 of 59 attempts succeeded, 33 min): [`umegan/urdf2vla-crx3ia-pickplace`](https://huggingface.co/datasets/umegan/urdf2vla-crx3ia-pickplace) |

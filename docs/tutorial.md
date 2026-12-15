@@ -5,6 +5,9 @@ GR00T N1.7 and evaluate the model in simulation. The example supplies the robot 
 three steps to check that your installation can launch the simulation. To delegate the commands, see
 [Run with Codex or Claude Code](guides/claude-code.md).
 
+The Franka has a gripper in its URDF and its settings in the example, so it is the case study for running every
+step of the tool once. The case study of bringing in your own robot from its description is the [FANUC CRX](guides/from-scratch.md).
+
 Complete setup on [NVIDIA Brev](guides/brev.md) or [local Linux](install.md) and start both containers. Configure
 [Hugging Face access](install.md#huggingface) before training or evaluating a model. Times below were measured on an
 NVIDIA L40S. Steps 1–5 and 7 also run on a 16 GB RTX GPU.
@@ -135,4 +138,5 @@ candidate causes with the facts for and against them, what it cannot tell, and h
 It gives a `recommended_fix` only when the records support exactly one cause; otherwise, do the checks before you change
 a setting. See [Reading the diagnosis](troubleshooting.md#diagnose).
 
-To use the same workflow with your own URDF, start with [Simulate your own robot](guides/your-robot.md).
+To take the same workflow to a robot of your own, see the [FANUC CRX case study](guides/from-scratch.md) — a robot
+without a gripper or a ready-made environment, from its maker's description — and [Bring your own robot](guides/your-robot.md).

@@ -65,15 +65,16 @@ plugins:
           site_description: ロボットの URDF から、Omniverse を覚えなくても NVIDIA Isaac Sim で VLA モデルを学習するまで。
           nav_translations:
             What urdf2vla does: urdf2vla でできること
-            Setup: セットアップ
+            The tool: ツール
+            How urdf2vla works: urdf2vla のしくみ
             Set up on NVIDIA Brev: NVIDIA Brev でセットアップする
             Set up on local Linux: 手元の Linux でセットアップする
-            Run the workflow: ワークフローの実行
-            Run the Franka tutorial with CLI commands: Franka のチュートリアルを CLI で進める
-            Build a robot from its description, from scratch: ロボットの記述からゼロで作る（通しの例）
+            Case studies: 事例
+            "Franka: the bundled robot, every step": Franka（同梱のロボットで全工程）
+            "FANUC CRX: your own robot, from the maker's description": FANUC CRX（自分のロボットとして、メーカーの記述から）
+            Apply it to your robot: 応用
+            Bring your own robot: 自分のロボットに当てはめる
             Run with Codex or Claude Code: Codex または Claude Code で進める
-            Task guides: 作業別ガイド
-            Simulate your own robot from a URDF: 自分のロボットを URDF からシミュレーションする
             Inspect robot and camera setup in the browser: ブラウザでロボットとカメラを確認する
             Record training demonstrations: 学習用のデモを記録する
             Fine-tune and evaluate GR00T: GR00T をファインチューニングして評価する
@@ -105,20 +106,24 @@ markdown_extensions:
   - pymdownx.tabbed:
       alternate_style: true
 
+validation:
+  anchors: warn
+
 nav:
   - What urdf2vla does: index.md
-  - Setup:
+  - The tool:
+      - How urdf2vla works: concepts.md
       - Set up on NVIDIA Brev: guides/brev.md
       - Set up on local Linux: install.md
-  - Run the workflow:
-      - Run the Franka tutorial with CLI commands: tutorial.md
-      - Build a robot from its description, from scratch: guides/from-scratch.md
-      - Run with Codex or Claude Code: guides/claude-code.md
-  - Task guides:
-      - Simulate your own robot from a URDF: guides/your-robot.md
       - Inspect robot and camera setup in the browser: guides/view.md
+      - Troubleshoot setup and pipeline errors: troubleshooting.md
+      - CLI and configuration reference: reference.md
+  - Case studies:
+      - "Franka: the bundled robot, every step": tutorial.md
+      - "FANUC CRX: your own robot, from the maker's description": guides/from-scratch.md
+      - Published models and datasets: models.md
+  - Apply it to your robot:
+      - Bring your own robot: guides/your-robot.md
       - Record training demonstrations: guides/recording.md
       - Fine-tune and evaluate GR00T: guides/training.md
-  - Published models and datasets: models.md
-  - Troubleshoot setup and pipeline errors: troubleshooting.md
-  - CLI and configuration reference: reference.md
+      - Run with Codex or Claude Code: guides/claude-code.md

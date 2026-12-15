@@ -34,6 +34,7 @@ After setup, choose how to run the workflow.
 
 - **Run each command yourself.** Try the full pipeline with the bundled robot in the [Franka CLI tutorial](https://momoiorg-repository.github.io/urdf2vla/tutorial/).
 - **Delegate the steps.** Open the repo in Codex or Claude Code and describe your goal. [AI agent guide](https://momoiorg-repository.github.io/urdf2vla/guides/claude-code/)
+- **Bring your own robot.** Follow the [FANUC CRX case study](https://momoiorg-repository.github.io/urdf2vla/guides/from-scratch/): an arm with no gripper or ready-made environment, from its maker's description to demonstrations and Mimic.
 - **Automate with your own scripts.** Call the CLI and check its exit codes and JSON results. [Shell script automation](https://momoiorg-repository.github.io/urdf2vla/reference/#automation)
 
 ## Status

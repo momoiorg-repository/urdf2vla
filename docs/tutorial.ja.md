@@ -5,6 +5,9 @@
 シミュレーションが起動することを確認できます。コマンドの実行を任せたい場合は
 [Codex または Claude Code で進める](guides/claude-code.md)を参照してください。
 
+Franka は URDF にグリッパがあり、設定も例に入っているので、ツールの全工程を最初に通す事例に向いています。
+自分のロボットを記述から入れる事例は [FANUC CRX](guides/from-scratch.md) です。
+
 [NVIDIA Brev](guides/brev.md) または [手元の Linux](install.md) でセットアップを済ませ、2 つのコンテナを起動します。
 学習やモデルの評価に進む前に [Hugging Face へのアクセス](install.md#huggingface)を設定します。所要時間は NVIDIA L40S での
 実測値です。手順 1〜5 と 7 は 16 GB の RTX GPU でも実行できます。
@@ -131,4 +134,5 @@ urdf2vla diagnose --project projects/tutorial_franka   # 観察した事実、�
 設定を変えずに確かめる方法を示します。`recommended_fix` は、記録が原因を 1 つだけ支持するときにだけ出ます。それ以外のときは、
 設定を変える前に確かめ方を実行してください。詳しくは[診断の読み方](troubleshooting.md#diagnose)を見てください。
 
-自分の URDF を使うときは [自分のロボットをシミュレーションする](guides/your-robot.md)へ進んでください。
+同じ流れを自分のロボットで進めるなら、[FANUC CRX の事例](guides/from-scratch.md)（グリッパも用意された環境もないロボットを、
+メーカーの記述から作る）と[自分のロボットに当てはめる](guides/your-robot.md)を見てください。
