@@ -68,9 +68,10 @@ attach one and how to swap it for another. To try the full workflow with a bundl
     - **There is a gripper** — in the URDF, or one you [attach from NVIDIA's asset library](#simready).
       Supported today: one- or two-arm robots with a two-finger gripper (see [Dual-arm robots](#dual-arm-robots)).
 
-    A xacro file has to be expanded first: `xacro my_robot.urdf.xacro -o my_robot.urdf`.
-    If it stops at `$(find my_description)` because ROS 2 isn't installed, source ROS 2, or reuse the small stand-in
-    in `examples/ur5/fetch_urdf.sh`.
+    A xacro file has to be expanded first. `urdf2vla xacro my_robot.urdf.xacro -o my_robot.urdf` works without ROS: it
+    answers `$(find my_description)` from the `package.xml` files in the description repository (with ROS 2 sourced, the
+    plain `xacro` gives the same URDF). [Build a robot from its description, from scratch](from-scratch.md) goes
+    through it step by step, from `git clone` of the description to Mimic.
 
     Besides the FANUC CRX-3iA, the UR5 and the Franka, the **KUKA LBR iiwa 14** and the **Kinova Gen3** went from their public
     URDFs to recorded demonstrations with these steps.

@@ -66,9 +66,10 @@ URDF を公開していて、多くの産業用ロボットと同じく CRX に�
     - **グリッパがあること。** URDF に入っているか、[NVIDIA のアセットライブラリから取り付ける](#simready) ものです。
       いま対応しているのは、2 本指のグリッパの付いた単腕・双腕のロボットです（[双腕ロボット](#双腕ロボット)）。
 
-    xacro は先に展開します: `xacro my_robot.urdf.xacro -o my_robot.urdf`
-    ROS 2 がないために `$(find my_description)` で止まるときは、ROS 2 を読み込むか、`examples/ur5/fetch_urdf.sh` の
-    小さな代わりを流用してください。
+    xacro は先に展開します。`urdf2vla xacro my_robot.urdf.xacro -o my_robot.urdf` は ROS がなくても使えます
+    （`$(find my_description)` を、記述のリポジトリの `package.xml` から答えます。ROS 2 を読み込んでいれば、ふつうの `xacro`
+    でも同じ URDF になります）。記述の `git clone` から Mimic までの通しの例は
+    [ロボットの記述からゼロで作る](from-scratch.md)にあります。
 
     FANUC CRX-3iA、UR5、Franka のほかに、**KUKA LBR iiwa 14** と **Kinova Gen3** も、公開の URDF からこの手順でデモの記録まで
     進めることを確かめています。

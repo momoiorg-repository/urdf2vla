@@ -70,6 +70,7 @@ plugins:
             Set up on local Linux: 手元の Linux でセットアップする
             Run the workflow: ワークフローの実行
             Run the Franka tutorial with CLI commands: Franka のチュートリアルを CLI で進める
+            Build a robot from its description, from scratch: ロボットの記述からゼロで作る（通しの例）
             Run with Codex or Claude Code: Codex または Claude Code で進める
             Task guides: 作業別ガイド
             Simulate your own robot from a URDF: 自分のロボットを URDF からシミュレーションする
@@ -111,6 +112,7 @@ nav:
       - Set up on local Linux: install.md
   - Run the workflow:
       - Run the Franka tutorial with CLI commands: tutorial.md
+      - Build a robot from its description, from scratch: guides/from-scratch.md
       - Run with Codex or Claude Code: guides/claude-code.md
   - Task guides:
       - Simulate your own robot from a URDF: guides/your-robot.md

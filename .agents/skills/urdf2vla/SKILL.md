@@ -39,8 +39,10 @@ urdf2vla <skill> --project projects/<name> [オプション]   # Skill の実行
 urdf2vla skills --json              # Skill 一覧（phase・入出力・前提）
 ```
 
-`.xacro` は直接読めないので、先に URDF に展開する（`xacro my.urdf.xacro -o robot.urdf`）。ROS 2 がないために
-`$(find パッケージ)` で止まるときは、`examples/ur5/fetch_urdf.sh` の代わりのモジュール（ament_index_python）を流用できる。
+`.xacro` は直接読めないので、先に URDF に展開する: `urdf2vla xacro <記述>/robot/<機種>.urdf.xacro -o projects/<name>/robot/<機種>.urdf`
+（ROS 不要。`$(find パッケージ)` を記述のリポジトリの `package.xml` から答える。xacro の引数は `name:=value`、別のリポジトリの
+パッケージは `--package-path`）。記述のリポジトリは `projects/<name>/robot/` に `git clone` すると、プロジェクトにまとまり、
+メッシュ（`package://`）も見つかる。通しの例: `docs/guides/from-scratch.md`。
 公開の URDF の例: FANUC CRX は `bash examples/crx3ia/fetch_urdf.sh`、Universal Robots は `bash examples/ur5/fetch_urdf.sh [ur5e など]`
 （どちらも ROS 2 不要）で取得し、`urdf2vla init projects/<name> --from examples/<例>/project.yaml` から始める。
 
