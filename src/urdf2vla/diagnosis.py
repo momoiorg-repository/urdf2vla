@@ -1148,7 +1148,9 @@ def assemble(ctx: Ctx, skill: str, phase, failed: list[dict], kinds: list[str], 
     else:
         status, top = ("needs_check" if candidates else "unknown"), None
     rerun = (top or {}).get("rerun_from") or skill
-    later = PIPELINE[PIPELINE.index(rerun) + 1 : PIPELINE.index(skill) + 1] if rerun in PIPELINE and skill in PIPELINE and PIPELINE.index(rerun) < PIPELINE.index(skill) else []
+    # Mimic の工程（record_source_demos・generate_mimic）は PIPELINE に無いが、setup_teleoperation の後（collect_dataset の位置）で動く
+    seq = PIPELINE if skill in PIPELINE else (PIPELINE[: PIPELINE.index("collect_dataset")] + [skill] if skill in ("record_source_demos", "generate_mimic") else PIPELINE)
+    later = seq[seq.index(rerun) + 1 : seq.index(skill) + 1] if rerun in seq and skill in seq and seq.index(rerun) < seq.index(skill) else []
     checks = [{"candidate": c["id"], "how_to_check": c["how_to_check"] or ("根拠の事実（" + "、".join(c["supported_by"]) + "）を記録のファイルで確かめる。")}
               for c in candidates if c["support"] != "not_supported" and (c["how_to_check"] or c["supported_by"])]
     if top:

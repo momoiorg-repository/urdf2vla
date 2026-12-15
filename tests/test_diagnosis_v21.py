@@ -403,6 +403,9 @@ def test_mimic_needs_one_object_and_a_container(tmp_path):
     fix = d["recommended_fix"]
     assert fix["rerun_from"] == "configure_task" and fix["requires_user_confirmation"] and "task.objects" in fix["change"]
     assert "task.container" not in fix["change"]  # 置き場所は容器なので変えない
+    # 直した後は configure_task から、元のデモの記録まで順に
+    assert d["next_safe_action"]["then_rerun"] == ["configure_camera", "import_robot", "launch_sim", "configure_vla_interface",
+                                                   "setup_teleoperation", "record_source_demos"]
     # 置き場所が円（容器でない）なら、それも直す
     _write(tmp_path, "generated/task.yaml", {"objects": [{"key": "color_cube"}], "target": {"key": "disc", "pos": [0.6, -0.15]}})
     fix = _diag(Project(tmp_path), "record_source_demos")["recommended_fix"]
