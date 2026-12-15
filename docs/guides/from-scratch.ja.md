@@ -1,37 +1,20 @@
-# ロボットの記述からゼロで作る（通しの例）
+# FANUC CRX: メーカーの記述からゼロで作る
 
-メーカーが公開しているロボットの記述（ROS のパッケージ）を `git clone` するところから、Isaac Sim でデモを記録し、
-Isaac Lab Mimic で増やすところまでを、1 つのロボットで通します。例は **FANUC CRX-5iA** ですが、手順はどのロボットでも同じです。
-各節の「自分のロボットでは」に、ロボットによって変わる所を書きました。
+**自分のロボット**の事例として、FANUC の協働ロボット **CRX** を、メーカーが公開している記述（ROS のパッケージ）の
+`git clone` から Isaac Sim に入れ、デモを記録して Isaac Lab Mimic で増やすところまでを通します。
 
-例の出力は、2026-12-15 にこの手順を RTX 5080 のマシンで実行したときのものです。時間もそのときの値です。
-セットアップ（`urdf2vla doctor` が `ok`）は済んでいるものとします（[Brev](brev.md)・[ローカルの Linux](../install.md)）。
-同梱の Franka で全工程を先に試すなら [Franka のチュートリアル](../tutorial.md)、グリッパの付け替えや双腕は
-[自分のロボットを URDF からシミュレーションする](your-robot.md) を見てください。
+同梱の [Franka](../tutorial.md) は、URDF にグリッパがあり、urdf2vla の設定も例に入っています。VLA の研究でもよく使われ、
+Isaac Lab のタスクや DROID などの公開のデータもあります。CRX にあるのは、メーカーが公開している記述（xacro）です。
+グリッパは付いておらず、デモを記録する Pick & Place の環境は自分で作ることになります。多くのロボットは、この CRX の
+立場にあります。
 
-## 0. フォルダの置き方 {#layout}
+例は **CRX-5iA** です。手順はどのロボットでも同じで、ロボットによって変わる所は
+[自分のロボットに当てはめる](your-robot.md)に、ツールの決まり（JSON・質問・`status`・`diagnose`）は
+[urdf2vla のしくみ](../concepts.md)にまとめました。例の出力は、2026-12-15 にこの手順を RTX 5080 のマシンで実行したときの
+ものです。時間もそのときの値です。セットアップ（`urdf2vla doctor` が `ok`）は済んでいるものとします
+（[Brev](brev.md)・[ローカルの Linux](../install.md)）。
 
-urdf2vla のリポジトリの中の `projects/` に、ロボットごとのプロジェクトを作ります。ロボットの記述もプロジェクトの中
-（`robot/`）に置くと、1 つのフォルダにまとまり、Isaac Sim のコンテナからもそのまま読めます（コンテナはリポジトリ全体を
-読めるようにしてあります）。`projects/` は git の管理の外です。
-
-```text
-urdf2vla/                        ← git clone した urdf2vla（ここでコマンドを実行する）
-├── projects/
-│   └── my_crx/                  ← プロジェクト（名前は自由。urdf2vla init が project.yaml を作る）
-│       ├── project.yaml         ← 人が編集するのはこのファイルだけ
-│       ├── answers.yaml         ← 質問への回答（urdf2vla answer が書く）
-│       ├── robot/               ← ロボットの記述（自分で置く）
-│       │   ├── fanuc_description/   ← git clone したメーカーの記述（xacro とメッシュ）
-│       │   └── crx5ia.urdf      ← urdf2vla xacro で展開した URDF
-│       ├── generated/           ← 工程が生成した設定（編集しない。変えるなら project.yaml の overrides）
-│       ├── build/               ← Isaac Sim 用のロボット（USD）と検査の報告（*_report.yaml）
-│       ├── snapshots/           ← launch_sim のカメラの画像
-│       ├── datasets/            ← 記録したデモ（*.hdf5）
-│       ├── logs/                ← 工程ごとのログと、最後の結果（latest_<工程>.json）
-│       └── state.json           ← 工程の状態（urdf2vla status が読む）
-└── examples/ src/ docs/ …
-```
+プロジェクトは `projects/my_crx`、ロボットの記述はその中の `robot/` に置きます（[フォルダの置き方](../concepts.md#layout)）。
 
 ## 1. ロボットの記述を取得する {#description}
 
@@ -45,13 +28,7 @@ FANUC のリポジトリには、CRX（`fanuc_crx_description`）のほか、LR 
 CRX の機種ごとのファイルは `fanuc_crx_description/robot/<機種>.urdf.xacro` です（`crx3ia`・`crx5ia`・`crx10ia`・`crx10ia_l`・
 `crx10ia_lp`・`crx20ia_l`・`crx30ia`）。
 
-!!! note "自分のロボットでは"
-    ロボットの記述は、たいてい `<名前>_description` という ROS のパッケージ（`package.xml` のあるフォルダ）で、`urdf/` か
-    `robot/` に xacro（`*.urdf.xacro`）、`meshes/` に形状のファイルがあります。展開するのは、`<robot name="…">` で始まる
-    いちばん外側の xacro です（中で `xacro:include` するマクロのファイルではありません）。URDF そのもの（`*.urdf`）が
-    公開されていれば、次の節は飛ばして、その URDF を `robot/` に置きます。
-    記述は `robot/` の中に clone かコピーします。別の場所へのシンボリックリンクにすると、メッシュを探すときにたどらず、
-    シミュレーションのコンテナ（プロジェクトのあるリポジトリだけを読む）からも読めません。
+自分のロボットの記述の見つけ方と、どの xacro を展開するかは[自分のロボットに当てはめる](your-robot.md#description)にあります。
 
 ## 2. xacro を URDF に展開する {#xacro}
 
@@ -74,10 +51,6 @@ urdf2vla xacro projects/my_crx/robot/fanuc_description/fanuc_crx_description/rob
 ROS のないマシン（クラウドの GPU など）でふつうの `xacro` を実行すると、そこで止まります
 （`No module named 'ament_index_python'`）。`urdf2vla xacro` は、記述のリポジトリの中の `package.xml` からパッケージを探して
 答えます（`data.packages` が見つけた場所）。ROS 2 を読み込んでいれば、ふつうの `xacro` でも同じ URDF になります。
-
-!!! note "自分のロボットでは"
-    - xacro に引数があれば、後ろに `name:=value` で渡します（例: UR は `ur_type:=ur5 name:=ur5`）。
-    - パッケージが別のリポジトリにあれば（`パッケージ … が見つかりません`）、`--package-path <そのフォルダ>` を足します。
 
 FANUC の xacro の多く（CRX-5iA など）は、ロボットの土台を床から 0.75 m 持ち上げます（`world` の下の `base_joint`。CRX-3iA と
 CRX-10iA/LP は 0 m）。urdf2vla はその高さを使い、土台が持ち上がっていればシミュレーションでは土台の下に灰色の台座を置きます。
@@ -118,10 +91,8 @@ task:
   container: klt_bin                   # 置き場所は箱
 ```
 
-!!! note "自分のロボットでは"
-    URDF にグリッパがあれば、この質問は出ません。出る質問と答え方は[質問される可能性のあること](your-robot.md#run)にまとめました。
-    質問には、`project.yaml` に書く（`robot:` の下）か、`urdf2vla answer --project … key=value` で答えます。
-    [`urdf2vla view`](view.md) なら、ロボットを 3D で見ながら答えられます。
+URDF にグリッパがあれば、この質問は出ません。質問への答え方（`project.yaml`・`urdf2vla answer`・`urdf2vla view`）は
+[質問に答える](../concepts.md#answer)、出る質問の一覧は[自分のロボットに当てはめる](your-robot.md#run)にあります。
 
 ## 4. 設定を作り、Isaac Sim に取り込む {#configure}
 
@@ -133,13 +104,8 @@ urdf2vla configure_camera --project projects/my_crx   # 手先と左右のカメ
 urdf2vla import_robot     --project projects/my_crx   # Isaac Sim に取り込む（30〜60 秒。初回はもっとかかる）
 ```
 
-各コマンドは結果を JSON で出します。見る所は 3 つです。
-
-| キー | 意味 |
-|---|---|
-| `status` | `ok`（終わった）・`needs_input`（質問に答える）・`error`（止まった。`urdf2vla diagnose` へ） |
-| `next` | 次に実行する工程 |
-| `warnings` | 止まるほどではないが、知っておくこと（例: 「Robotiq 2F-85 を 'fanuc_flange' に…取り付けます」） |
+各コマンドは結果を JSON で出します。見るのは `status`・`next`・`warnings` です（[結果の JSON](../concepts.md#json)）。
+`configure_robot` の `warnings` には「Robotiq 2F-85 を 'fanuc_flange' に…取り付けます」と出ます。
 
 `import_robot` は、腕を初期姿勢に置いて検査します。CRX の URDF の初期姿勢（関節がすべて 0）は手先が下を向かないので、
 上から掴める姿勢を提案して聞きます。
@@ -186,35 +152,7 @@ urdf2vla launch_sim --project projects/my_crx   # 40〜130 秒
     手先のカメラの画像で、どちらが上になるかはロボットとグリッパの取り付けで変わります（CRX-5iA ではロボットの右手側が上）。
     上下が逆なら `cameras` の `wrist` に `flip: true` を書くと 180° 回ります。テレオペでは、全体の画面を見て操作すると迷いません。
 
-## 6. 設定を変えたら `status` を見る {#status}
-
-設定を変えたら、どの工程からやり直すかを `urdf2vla status` が示します。たとえば物体をライムに変えると、こうなります。
-
-```yaml
-task:
-  objects: [lime]
-```
-
-```bash
-urdf2vla status --project projects/my_crx
-```
-
-```text
-"next": ["configure_task"],
-"stale": ["project.yaml の task.objects（['lime']）が generated/task.yaml に入っていません（今は ['color_cube']）。
-          設定を変えた後に configure_task を再実行していません。configure_task から再実行してください。"],
-"inputs_changed_after": [{"skill": "inspect_robot", …}, …]
-```
-
-- `stale`: 変えた値が、生成された設定にまだ入っていない。`next` はそれを作り直す工程になります。
-- `inputs_changed_after`: `project.yaml`・`answers.yaml` を変える前に実行した工程の一覧です。どの値を変えたかまでは
-  分からないので、`stale` が空なら、変えた値を使う工程からやり直します（分からなければ `inspect_robot` から。
-  ホストの工程は 1 秒かかりません）。
-
-`next` の工程から順に、`setup_teleoperation` まで実行し直します。**記録の前の設定を変えたら、記録したデモは混ぜずに
-別の `--dataset` の名前で記録し直します**（同じ名前に追記しようとすると、`collect_dataset` が設定の違いを見つけて止まります）。
-
-## 7. テレオペで元のデモを記録し、Mimic で増やす {#record}
+## 6. テレオペで元のデモを記録し、Mimic で増やす {#record}
 
 ```bash
 urdf2vla configure_vla_interface --project projects/my_crx   # モデルの入出力（状態・行動・カメラ）
@@ -231,48 +169,15 @@ GPU から操作するときは `--livestream 1` を足して配信を見なが�
 手元では、元のデモ 2 つ（キーボードの代わりに `--device scripted`、70 秒）から、Mimic が 10 回中 10 回成功し、10 個の
 デモを記録しました（502 秒、538 MB）。
 
-## 8. 工程が止まったら `diagnose` {#diagnose}
+## 7. 設定を変えたとき・止まったとき {#status}
 
-`"status": "error"` で止まったら、同じ工程を繰り返す前に `urdf2vla diagnose` を実行します。例として、物体を 4 つ（既定）の
-まま `record_source_demos` を実行したときです。
-
-```text
-"errors": ["Mimic は物体 1 つと容器のタスクで使います。project.yaml の task.objects を 1 つ（例: [color_cube]。
-           いまは 4 つ）にし、configure_task からやり直してください。"]
-```
-
-```bash
-urdf2vla diagnose --project projects/my_crx
-```
-
-```text
-"status": "identified"
-"observed": [{"id": "F1", "fact": "工程のエラー", …},
-             {"id": "F2", "fact": "生成されたタスクの物体", "value": ["apple", "lime", "pear", "color_cube"]},
-             {"id": "F3", "fact": "置き場所と、それが容器（アセットのあるもの）か", "value": {"key": "klt_bin", "container": true}}]
-"recommended_fix": {"change": "project.yaml の task.objects を 1 つ（例: [color_cube]）にする（どの物体にするかはユーザが決める）。",
-                    "requires_user_confirmation": true, "rerun_from": "configure_task"}
-```
-
-読む順は次のとおりです。
-
-1. **止まった工程と事実**（`stage`・`observed`）: ファイルから読んだ事実で、どれも出どころ（`source`）が付いています。
-2. **原因の候補**（`candidates`）: 事実が支持する候補（`supported`）と、確かめていない候補（`unknown`）。`status` が
-   `identified` でも候補は候補です。見たことのない失敗では外れることがあります。
-3. **確かめ方**（`checks`）と**直し方**（`recommended_fix`）: 確かめてから直します。`requires_user_confirmation` が
-   `true` の直し方（物体を選ぶ、記録し直すなど）は、人が決めます。
-
-[diagnose の読み方](../troubleshooting.md#diagnose)にほかの例があります。
-
-## 9. エージェントと進めるとき {#agent}
-
-Codex や Claude Code に任せるときも同じ工程を実行します（[Codex または Claude Code で進める](claude-code.md)）。
-エージェントは、`recommended_fix` を含むどの直し方も、適用する前にあなたに確認します。記録したデモを記録し直す直し方も
-同じです。確認されたら、`diagnose` の事実と確かめ方を見てから答えてください。
+設定を変えたら `urdf2vla status` が、どの工程からやり直すかを示します。工程が `"status": "error"` で止まったら、
+繰り返す前に `urdf2vla diagnose` を実行します。このプロジェクトで物体をライムに変えたときの `status` と、物体を 4 つの
+まま記録したときの `diagnose` の出力を、[urdf2vla のしくみ](../concepts.md#status)に載せました。
 
 ## 確かめた機種 {#verified}
 
-この手順（1〜7。元のデモは `--device scripted` の 2 つ、Mimic は `--num-demos 10`）を、RTX 5080 のマシンで CRX の 7 機種に
+この手順（1〜6。元のデモは `--device scripted` の 2 つ、Mimic は `--num-demos 10`）を、RTX 5080 のマシンで CRX の 7 機種に
 通しました（2026-12-15）。どの機種も、質問は同じ 2 つ（グリッパ、初期姿勢）で、手順の違いは機種の名前だけです。
 
 | 機種 | 土台の高さ（xacro） | 台の中心（ロボットの前） | 提案の初期姿勢 J1〜J6 [rad] | `launch_sim` | Mimic（成功 / 試行） |
@@ -287,3 +192,71 @@ Codex や Claude Code に任せるときも同じ工程を実行します（[Cod
 
 台の位置は、腕の長さから `configure_task` が決めます。Mimic の数は、この条件（スクリプトの元のデモ 2 つ、物体はキューブ）での
 1 回の結果で、学習したモデルの成功率ではありません。
+
+## 公開モデルの CRX-3iA を作る {#crx3ia}
+
+[公開した FANUC のモデル](../models.md#crx3ia)は CRX-3iA で学習しました。同じ設定は、同梱の例から作れます。例のスクリプトが
+[FANUC-CORPORATION/fanuc_description](https://github.com/FANUC-CORPORATION/fanuc_description)（Apache-2.0）を版を固定して
+ダウンロードし、CRX-3iA を URDF に展開します。`xacro` が必要です。ROS がなければ（クラウドの GPU など）urdf2vla の環境に
+入れます。ROS 2 の xacro と同じ URDF になります。
+
+```bash
+uv pip install xacro                  # ROS 2 があれば: source /opt/ros/jazzy/setup.bash
+bash examples/crx3ia/fetch_urdf.sh    # → examples/crx3ia/fanuc_description/crx3ia.urdf
+urdf2vla init projects/crx3ia --from examples/crx3ia/project.yaml
+```
+
+```yaml title="projects/crx3ia/project.yaml"
+name: crx3ia
+
+robot:
+  urdf: ../../examples/crx3ia/fanuc_description/crx3ia.urdf
+  gripper: {simready: robotiq_2f_85, mount_link: fanuc_flange}   # グリッパを取り付ける
+
+cameras:          # DROID の配置: 手先 + 左右
+  - preset: wrist
+  - preset: left
+  - preset: right
+
+overrides:        # generated/ を編集せずに、生成された値を変える
+  robot: {}
+  task: {}
+  cameras: {}
+```
+
+ほかの CRX も同じスクリプトで展開できます: `bash examples/crx3ia/fetch_urdf.sh crx10ia_l`（ほかに `crx5ia`、`crx10ia`、
+`crx10ia_lp`、`crx20ia_l`、`crx30ia`）。この例のファイル（`examples/crx3ia/`）で確かめているのは CRX-3iA です。
+
+工程は上と同じです（`inspect_robot` から `import_robot`、`answer`、`launch_sim`）。CRX-3iA では次のようになります。
+
+- **`configure_robot`** — 「Robotiq 2F-85 を `fanuc_flange` に取り付けます」。手先の link や指の開く向きの質問は
+  出ません。グリッパの形はアセットから分かるからです。
+- **`configure_task`** — 「台を 10 cm 手前に寄せました」。CRX-3iA は小さく、グリッパを真下に向けるとその長さの分だけ
+  手首が高くなります。urdf2vla は、手先を真下に向けたまま作業域の全体に届くかを逆運動学（IK）で確かめ、届くまで台を手前に寄せます。
+- **`import_robot`** — `needs_input`。FANUC の URDF のゼロ姿勢は手先が台の方を向かないので、IK で求めた初期姿勢を提案し、
+  `robot.default_pose` を質問します。提案は、公開したモデルの学習の初期姿勢です。
+- **`launch_sim`** — 21 の検査がすべて通り、りんご・ライム・洋梨・キューブの `grasp_hold` も通ります。
+
+<figure markdown="span">
+  ![CRX-3iA の手先・左・右のカメラ（エピソードの開始時）](../assets/crx3ia_cameras.png){ width="900" }
+  <figcaption>NVIDIA のアセットライブラリの Robotiq 2F-85 を付けた FANUC CRX-3iA を、手先・左・右のカメラで見たところ。
+  腕は FANUC の URDF から、グリッパは urdf2vla が取り付けたものです。</figcaption>
+</figure>
+
+公開したモデルのデータは、スクリプトの操作で記録しました（`--device scripted`）。
+
+```bash
+urdf2vla configure_vla_interface --project projects/crx3ia
+urdf2vla setup_teleoperation     --project projects/crx3ia
+urdf2vla collect_dataset         --project projects/crx3ia --device scripted --num-demos 10
+```
+
+手元では、スクリプトが 12 回の試行で 10 個のデモを記録し、変換したデータセットからの再生は 4 回すべて成功しました
+（`convert_dataset` の後に `evaluate_vla --replay --episodes 4`）。学習と評価の結果は[公開モデルとデータセット](../models.md#crx3ia)にあります。
+
+<figure markdown="span">
+  ![記録した CRX-3iA のエピソードの再生](../assets/crx3ia_replay.gif){ width="900" }
+  <figcaption>スクリプトで記録した CRX-3iA のデモを、変換したデータセットから再生したところ（<code>evaluate_vla --replay</code>）。</figcaption>
+</figure>
+
+同じ CRX-3iA のグリッパを UFactory xArm Gripper に付け替えた例は、[グリッパを取り付ける・付け替える](your-robot.md#simready)にあります。

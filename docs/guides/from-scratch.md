@@ -1,37 +1,20 @@
-# Build a robot from its description, from scratch (worked example)
+# FANUC CRX: from the maker's description, from scratch
 
-This page takes one robot from `git clone` of the maker's published description (a ROS package) to demonstrations
-recorded in Isaac Sim and multiplied with Isaac Lab Mimic. The example is the **FANUC CRX-5iA**, but the steps are the
-same for any robot; each section has a "For your robot" note on what changes.
+A case study of **your own robot**: FANUC's **CRX** collaborative arm, taken from `git clone` of the maker's published
+description (a ROS package) into Isaac Sim, to demonstrations recorded there and multiplied with Isaac Lab Mimic.
 
-The outputs shown are from running these steps on an RTX 5080 machine on 2026-12-15, and the times are from that run.
-Setup is assumed done (`urdf2vla doctor` reports `ok`; see [Brev](brev.md) or [local Linux](../install.md)). To try
-every step with the bundled Franka first, see the [Franka tutorial](../tutorial.md); for swapping grippers or dual-arm
-robots, see [Simulate your own robot from a URDF](your-robot.md).
+The bundled [Franka](../tutorial.md) has a gripper in its URDF and urdf2vla settings in its example. It is also widely
+used in VLA research, with Isaac Lab tasks and public data such as DROID. What the CRX has is the description its maker
+publishes (xacro). It comes without a gripper, and the pick-and-place environment to record demonstrations in is yours
+to build. Most robots are in the CRX's position.
 
-## 0. Where things go {#layout}
+The example is the **CRX-5iA**. The steps are the same for any robot: what changes from robot to robot is in
+[Bring your own robot](your-robot.md), and the rules of the tool (JSON, questions, `status`, `diagnose`) are in
+[How urdf2vla works](../concepts.md). The outputs shown are from running these steps on an RTX 5080 machine on
+2026-12-15, and the times are from that run. Setup is assumed done (`urdf2vla doctor` reports `ok`; see [Brev](brev.md)
+or [local Linux](../install.md)).
 
-Make one project per robot under `projects/` inside the urdf2vla repository. Put the robot description inside the
-project too (`robot/`): everything stays in one folder, and the Isaac Sim container can read it as is (the container
-mounts the whole repository). `projects/` is ignored by git.
-
-```text
-urdf2vla/                        ← your clone of urdf2vla (run the commands here)
-├── projects/
-│   └── my_crx/                  ← a project (any name; urdf2vla init writes its project.yaml)
-│       ├── project.yaml         ← the only file you edit
-│       ├── answers.yaml         ← answers to questions (written by urdf2vla answer)
-│       ├── robot/               ← the robot description (you put it here)
-│       │   ├── fanuc_description/   ← the maker's description, cloned (xacro and meshes)
-│       │   └── crx5ia.urdf      ← the URDF expanded by urdf2vla xacro
-│       ├── generated/           ← settings written by the steps (don't edit; use overrides in project.yaml)
-│       ├── build/               ← the robot for Isaac Sim (USD) and the check reports (*_report.yaml)
-│       ├── snapshots/           ← camera images from launch_sim
-│       ├── datasets/            ← recorded demonstrations (*.hdf5)
-│       ├── logs/                ← each step's log and last result (latest_<step>.json)
-│       └── state.json           ← the state of each step (read by urdf2vla status)
-└── examples/ src/ docs/ …
-```
+The project is `projects/my_crx`, with the robot description in its `robot/` folder ([the project folder](../concepts.md#layout)).
 
 ## 1. Get the robot description {#description}
 
@@ -45,13 +28,7 @@ FANUC's repository holds the CRX (`fanuc_crx_description`) as well as the LR Mat
 Each CRX model has `fanuc_crx_description/robot/<model>.urdf.xacro` (`crx3ia`, `crx5ia`, `crx10ia`, `crx10ia_l`,
 `crx10ia_lp`, `crx20ia_l`, `crx30ia`).
 
-!!! note "For your robot"
-    A robot description is usually a ROS package named `<name>_description` (a folder with a `package.xml`), with
-    xacro files (`*.urdf.xacro`) in `urdf/` or `robot/` and shape files in `meshes/`. Expand the outermost xacro, the
-    one that starts with `<robot name="…">`, not a macro file that others `xacro:include`. If the maker publishes a
-    URDF (`*.urdf`), skip the next section and put that URDF in `robot/`.
-    Clone or copy the description into `robot/`. A symbolic link to somewhere else isn't followed when meshes are
-    looked up, and the simulation container (which reads only the repository the project is in) can't read it either.
+How to find your own robot's description, and which xacro to expand: [Bring your own robot](your-robot.md#description).
 
 ## 2. Expand the xacro into a URDF {#xacro}
 
@@ -74,11 +51,6 @@ Robot xacro files read other files through ROS, as in `$(find fanuc_crx_descript
 cloud GPU, for example) the plain `xacro` stops there (`No module named 'ament_index_python'`). `urdf2vla xacro` answers
 those lookups from the `package.xml` files in the description repository (`data.packages` lists what it found). With
 ROS 2 sourced, the plain `xacro` gives the same URDF.
-
-!!! note "For your robot"
-    - Pass xacro arguments as `name:=value` after the file (for example `ur_type:=ur5 name:=ur5` for UR).
-    - If a package is in another repository (`パッケージ … が見つかりません`, package not found), add
-      `--package-path <that folder>`.
 
 Most of FANUC's xacro files (the CRX-5iA among them) lift the robot's base 0.75 m off the floor (`base_joint` under
 `world`; the CRX-3iA and CRX-10iA/LP use 0 m). urdf2vla keeps that height, puts a grey stand under a raised base in the
@@ -120,10 +92,9 @@ task:
   container: klt_bin                   # a bin as the place
 ```
 
-!!! note "For your robot"
-    If the URDF has a gripper, this question doesn't come up. The possible questions and their answers are listed in
-    [Questions you may be asked](your-robot.md#run). Answer in `project.yaml` (under `robot:`) or with
-    `urdf2vla answer --project … key=value`; [`urdf2vla view`](view.md) lets you answer while looking at the robot in 3D.
+If the URDF has a gripper, this question doesn't come up. How to answer (`project.yaml`, `urdf2vla answer`,
+`urdf2vla view`) is in [Answering questions](../concepts.md#answer); the list of questions is in
+[Bring your own robot](your-robot.md#run).
 
 ## 4. Generate the settings and import into Isaac Sim {#configure}
 
@@ -135,13 +106,8 @@ urdf2vla configure_camera --project projects/my_crx   # wrist, left and right ca
 urdf2vla import_robot     --project projects/my_crx   # into Isaac Sim (30–60 s; longer the first time)
 ```
 
-Each command prints its result as JSON. Look at three keys:
-
-| Key | Meaning |
-|---|---|
-| `status` | `ok` (done), `needs_input` (answer the questions) or `error` (stopped; run `urdf2vla diagnose`) |
-| `next` | the step to run next |
-| `warnings` | not a stop, but worth knowing (for example "mounting the Robotiq 2F-85 on 'fanuc_flange'") |
+Each command prints its result as JSON; look at `status`, `next` and `warnings` ([the JSON result](../concepts.md#json)).
+`configure_robot` warns that it is mounting the Robotiq 2F-85 on `fanuc_flange`.
 
 `import_robot` puts the arm in its starting pose and checks it. The CRX URDF's starting pose (all joints at 0) doesn't
 point the hand down, so it suggests a pose that can grasp from above and asks:
@@ -193,37 +159,7 @@ the scene there.
     right side is up). If it is upside down, `flip: true` on the `wrist` camera turns it 180°. For teleoperation,
     watching the overall view is the least confusing.
 
-## 6. After changing a setting, run `status` {#status}
-
-After you change a setting, `urdf2vla status` shows which step to rerun from. For example, switch the object to a lime:
-
-```yaml
-task:
-  objects: [lime]
-```
-
-```bash
-urdf2vla status --project projects/my_crx
-```
-
-```text
-"next": ["configure_task"],
-"stale": ["project.yaml の task.objects（['lime']）が generated/task.yaml に入っていません（今は ['color_cube']）。
-          設定を変えた後に configure_task を再実行していません。configure_task から再実行してください。"],
-"inputs_changed_after": [{"skill": "inspect_robot", …}, …]
-```
-
-- `stale`: the new value isn't in the generated settings yet (here: `task.objects` is `['lime']` but
-  `generated/task.yaml` still has `['color_cube']`; rerun `configure_task`). `next` becomes the step that regenerates it.
-- `inputs_changed_after`: the steps that ran before `project.yaml` or `answers.yaml` last changed. It can't tell which
-  value changed, so when `stale` is empty, rerun from the step that uses the value you changed (if unsure, from
-  `inspect_robot`; the host steps take under a second).
-
-Rerun from the `next` step through `setup_teleoperation`. **If you change a setting that recording depends on, don't
-mix the old demonstrations in: record under a new `--dataset` name** (appending to the same name stops, because
-`collect_dataset` notices the different settings).
-
-## 7. Record source demonstrations by teleoperation and multiply them with Mimic {#record}
+## 6. Record source demonstrations by teleoperation and multiply them with Mimic {#record}
 
 ```bash
 urdf2vla configure_vla_interface --project projects/my_crx   # the model's inputs and outputs (state, action, cameras)
@@ -240,51 +176,16 @@ in `datasets/demo.hdf5`. `--num-demos 10` is the target number of successes; it 
 In the run here, Mimic turned 2 source demonstrations (`--device scripted` in place of the keyboard, 70 s) into 10
 successes out of 10 attempts and recorded 10 demonstrations (502 s, 538 MB).
 
-## 8. When a step stops, run `diagnose` {#diagnose}
+## 7. After changing a setting, or when a step stops {#status}
 
-When a step stops with `"status": "error"`, run `urdf2vla diagnose` before repeating the step. For example, running
-`record_source_demos` with the default four objects:
-
-```text
-"errors": ["Mimic は物体 1 つと容器のタスクで使います。project.yaml の task.objects を 1 つ（例: [color_cube]。
-           いまは 4 つ）にし、configure_task からやり直してください。"]
-```
-
-(Mimic works on a task with one object and a container: make `task.objects` one object, for example `[color_cube]`
-(it has 4 now), and redo from `configure_task`.)
-
-```bash
-urdf2vla diagnose --project projects/my_crx
-```
-
-```text
-"status": "identified"
-"observed": [{"id": "F1", "fact": "工程のエラー" (the step's error), …},
-             {"id": "F2", "fact": "生成されたタスクの物体" (objects in the generated task), "value": ["apple", "lime", "pear", "color_cube"]},
-             {"id": "F3", "fact": "置き場所と、それが容器か" (the place, and whether it is a container), "value": {"key": "klt_bin", "container": true}}]
-"recommended_fix": {"change": "project.yaml の task.objects を 1 つ（例: [color_cube]）にする（どの物体にするかはユーザが決める）。",
-                    "requires_user_confirmation": true, "rerun_from": "configure_task"}
-```
-
-Read it in this order:
-
-1. **The stopped step and the facts** (`stage`, `observed`): facts read from files, each with its `source`.
-2. **Candidate causes** (`candidates`): candidates the facts support (`supported`) and unchecked ones (`unknown`). A
-   candidate stays a candidate even when `status` is `identified`; on an unfamiliar failure it can be wrong.
-3. **How to check** (`checks`) and **the fix** (`recommended_fix`): check, then fix. A fix with
-   `requires_user_confirmation: true` (choosing the object, recording again, …) is yours to decide.
-
-More examples: [Reading diagnose](../troubleshooting.md#diagnose).
-
-## 9. Working with an agent {#agent}
-
-Codex or Claude Code runs the same steps ([Run with Codex or Claude Code](claude-code.md)). The agent asks you before
-it applies any fix, `recommended_fix` included, and before recording demonstrations again. When it asks, look at the
-facts and checks from `diagnose` before you answer.
+After you change a setting, `urdf2vla status` shows which step to rerun from. When a step stops with
+`"status": "error"`, run `urdf2vla diagnose` before repeating it. The `status` output after switching this project's
+object to a lime, and the `diagnose` output after recording with four objects, are in
+[How urdf2vla works](../concepts.md#status).
 
 ## Models checked {#verified}
 
-These steps (1–7, with 2 source demonstrations from `--device scripted` and Mimic with `--num-demos 10`) were run for
+These steps (1–6, with 2 source demonstrations from `--device scripted` and Mimic with `--num-demos 10`) were run for
 seven CRX models on an RTX 5080 machine (2026-12-15). Every model asked the same two questions (gripper, starting pose);
 the only difference in the steps is the model name.
 
@@ -300,3 +201,77 @@ the only difference in the steps is the model name.
 
 `configure_task` places the table from the arm's length. The Mimic counts are one run under these conditions (2 scripted
 source demonstrations, the cube), not the success rate of a trained model.
+
+## The CRX-3iA of the published model {#crx3ia}
+
+The [published FANUC model](../models.md#crx3ia) was trained on the CRX-3iA. The bundled example builds the same setup.
+Its script downloads a pinned version of
+[FANUC-CORPORATION/fanuc_description](https://github.com/FANUC-CORPORATION/fanuc_description) (Apache-2.0) and expands
+the CRX-3iA into a URDF. It needs `xacro`. Without ROS (for example on a cloud GPU), install it into urdf2vla's
+environment; it gives the same URDF as ROS 2's xacro:
+
+```bash
+uv pip install xacro                  # or, with ROS 2: source /opt/ros/jazzy/setup.bash
+bash examples/crx3ia/fetch_urdf.sh    # → examples/crx3ia/fanuc_description/crx3ia.urdf
+urdf2vla init projects/crx3ia --from examples/crx3ia/project.yaml
+```
+
+```yaml title="projects/crx3ia/project.yaml"
+name: crx3ia
+
+robot:
+  urdf: ../../examples/crx3ia/fanuc_description/crx3ia.urdf
+  gripper: {simready: robotiq_2f_85, mount_link: fanuc_flange}   # attach a gripper
+
+cameras:          # DROID layout: wrist + left + right
+  - preset: wrist
+  - preset: left
+  - preset: right
+
+overrides:        # change generated values without editing generated/
+  robot: {}
+  task: {}
+  cameras: {}
+```
+
+Other CRX models expand with the same script — `bash examples/crx3ia/fetch_urdf.sh crx10ia_l` (also `crx5ia`,
+`crx10ia`, `crx10ia_lp`, `crx20ia_l`, `crx30ia`). The example files (`examples/crx3ia/`) are tested with the CRX-3iA.
+
+The steps are the same as above (`inspect_robot` through `import_robot`, `answer`, `launch_sim`). With the CRX-3iA
+you'll see:
+
+- **`configure_robot`** — *mounting the Robotiq 2F-85 on `fanuc_flange`*. The hand questions (which link is the hand,
+  which way the fingers open) are not asked, because the gripper's geometry comes from the asset.
+- **`configure_task`** — *moved the table 10 cm closer*. The CRX-3iA is small, and a gripper pointing straight down
+  raises its wrist by the gripper's length, so urdf2vla checks with inverse kinematics that the hand can reach the
+  whole work area pointing down, and brings the table in until it can.
+- **`import_robot`** — `needs_input`: FANUC's zero pose doesn't point the hand at the table, so it proposes a starting
+  pose found by inverse kinematics and asks `robot.default_pose`. The proposal is the pose the published model was
+  trained from.
+- **`launch_sim`** — all 21 checks pass, including `grasp_hold` with the apple, the lime, the pear and the cube.
+
+<figure markdown="span">
+  ![The CRX-3iA's wrist, left and right cameras at the start of an episode](../assets/crx3ia_cameras.png){ width="900" }
+  <figcaption>The FANUC CRX-3iA with a Robotiq 2F-85 from NVIDIA's asset library, seen by its wrist, left and right
+  cameras. The arm comes from FANUC's URDF; the gripper was attached by urdf2vla.</figcaption>
+</figure>
+
+The published model's data was recorded by the scripted controller (`--device scripted`):
+
+```bash
+urdf2vla configure_vla_interface --project projects/crx3ia
+urdf2vla setup_teleoperation     --project projects/crx3ia
+urdf2vla collect_dataset         --project projects/crx3ia --device scripted --num-demos 10
+```
+
+On our machine the scripted controller recorded 10 demonstrations in 12 attempts, and all four replayed from the
+converted dataset succeeded (`convert_dataset`, then `evaluate_vla --replay --episodes 4`). Training and evaluation
+results are in [Published models and datasets](../models.md#crx3ia).
+
+<figure markdown="span">
+  ![A recorded CRX-3iA episode replayed](../assets/crx3ia_replay.gif){ width="900" }
+  <figcaption>A scripted CRX-3iA demonstration, replayed from the converted dataset (<code>evaluate_vla
+  --replay</code>).</figcaption>
+</figure>
+
+The same CRX-3iA with its gripper swapped for a UFactory xArm Gripper: [Attach or swap the gripper](your-robot.md#simready).

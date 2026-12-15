@@ -34,6 +34,7 @@ urdf2vla doctor                     # マシンを検査し、問題ごとに直
 
 - **コマンドを自分で実行する。** 同梱のロボットで全工程を試します。[Franka の CLI チュートリアル](https://momoiorg-repository.github.io/urdf2vla/ja/tutorial/)
 - **エージェントに工程を任せる。** Codex または Claude Code でリポジトリを開き、やりたいことを伝えます。[AI エージェントのガイド](https://momoiorg-repository.github.io/urdf2vla/ja/guides/claude-code/)
+- **自分のロボットで進める。** [FANUC CRX の事例](https://momoiorg-repository.github.io/urdf2vla/ja/guides/from-scratch/): グリッパも用意された環境もない腕を、メーカーの記述からデモと Mimic まで。
 - **自分のスクリプトで自動化する。** CLI を呼び出し、終了コードと JSON の結果を確認します。[シェルスクリプトでの自動化](https://momoiorg-repository.github.io/urdf2vla/ja/reference/#automation)
 
 ## いまの状態

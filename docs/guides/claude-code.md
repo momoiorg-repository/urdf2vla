@@ -59,4 +59,4 @@ from there.
 
 Follow the [Franka CLI tutorial](../tutorial.md) to run each command yourself, or ask the agent to “run the Franka
 tutorial” to follow along. For repeatable runs, see [shell script automation](../reference.md#automation).
-When you're ready to use your own URDF, see [Simulate your own robot](your-robot.md).
+When you're ready to use your own robot, see the [FANUC CRX case study](from-scratch.md) and [Bring your own robot](your-robot.md).

@@ -22,7 +22,7 @@ urdf2vla で、ロボットの URDF から GR00T N1.7 の checkpoint まで通�
 | | |
 |---|---|
 | Hugging Face | [`umegan/urdf2vla-crx3ia-gr00t-n1.7`](https://huggingface.co/umegan/urdf2vla-crx3ia-gr00t-n1.7)（NVIDIA Open Model License） |
-| ロボット | FANUC CRX-3iA（6 関節）と NVIDIA の SimReady の Robotiq 2F-85（[例](guides/your-robot.md)） |
+| ロボット | FANUC CRX-3iA（6 関節）と NVIDIA の SimReady の Robotiq 2F-85（[事例](guides/from-scratch.md#crx3ia)） |
 | カメラ | 手先 + 左 + 右、各 256×256 |
 | 状態 / 行動 | 関節 6 + グリッパ。1 回の推論で 16 step、20 Hz |
 | 学習データ | スクリプトのデモ 50 個（59 回中 50 回成功、33 分）: [`umegan/urdf2vla-crx3ia-pickplace`](https://huggingface.co/datasets/umegan/urdf2vla-crx3ia-pickplace) |

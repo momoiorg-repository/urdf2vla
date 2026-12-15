@@ -3,9 +3,29 @@
 urdf2vla はロボットの URDF から NVIDIA Isaac Sim に Pick & Place 環境を作るツールです。デモを記録し、GR00T で
 VLA（Vision-Language-Action）モデルをファインチューニングし、シミュレーションでタスクの成功率を測れます。
 
-## はじめに読むもの
+## 誰のためのツールか
 
-まず実行環境を選びます。クラウド GPU を使うなら [NVIDIA Brev](guides/brev.md)、自分で管理するマシンなら [手元の Linux](install.md) でセットアップします。
+VLA の研究でよく使われる Franka には、Isaac Lab のタスクや DROID などの公開のデータがあり、すぐに VLA を試せます。
+多くのロボットにはそれがありません。たとえば FANUC の協働ロボット CRX には、メーカーが公開しているロボットの記述（xacro）が
+ありますが、グリッパは付いておらず、デモを記録する Pick & Place の環境は自分で作ることになります。
+
+urdf2vla は、そうした**自分のロボット**で VLA 開発を始めたいロボット開発者のためのツールです。Isaac Sim や Omniverse、
+VLA の学習に先に詳しくならなくても、ロボットの記述からシミュレーションの環境を作り、デモを記録し、VLA を fine-tune して、
+どれだけうまく動くかを測れます。
+
+## ドキュメントの構成
+
+| 部 | 内容 |
+|---|---|
+| **ツール** | [urdf2vla のしくみ](concepts.md)（工程・結果の JSON・質問・`status`・`diagnose`）、セットアップ（[NVIDIA Brev](guides/brev.md)・[手元の Linux](install.md)）、[ブラウザでの確認](guides/view.md)、[エラーの解決](troubleshooting.md)、[リファレンス](reference.md) |
+| **事例** | [Franka](tutorial.md)（同梱のロボットで、記録から学習・評価まで）、[FANUC CRX](guides/from-scratch.md)（自分のロボットとして、メーカーの記述からデモと Mimic まで。7 機種）、[公開モデルとデータセット](models.md) |
+| **応用** | [自分のロボットに当てはめる](guides/your-robot.md)（記述・グリッパ・質問・物体・カメラ・双腕）、[デモの記録と Mimic](guides/recording.md)、[学習と評価](guides/training.md)、[エージェントと進める](guides/claude-code.md) |
+
+はじめてなら、セットアップ → Franka の事例で全工程を一度通す → FANUC CRX の事例 → 応用で自分のロボット、の順に読みます。
+
+## 進め方
+
+コマンドを自分で実行するほかに、エージェントに任せることも、スクリプトから呼ぶこともできます。
 
 | 進め方 | 最初に読むページ |
 |---|---|
@@ -13,16 +33,10 @@ VLA（Vision-Language-Action）モデルをファインチューニングし、�
 | **AI エージェントに工程を任せる** | [Codex または Claude Code](guides/claude-code.md) でリポジトリを開き、やりたいことを伝えます。エージェントは同梱の Skill に従って CLI を実行し、ロボット固有の判断が必要なときに質問します。 |
 | **シェルスクリプトで自動化する** | 同じ CLI をスクリプトから呼び出し、終了コードと JSON の結果を使って、続行・入力待ち・停止を判断します。[シェルスクリプトでの自動化](reference.md#automation)を参照してください。 |
 
-## 誰のためのツールか
-
-URDF のある腕を持っていて、それで VLA 開発を始めたいロボット開発者のためのツールです。Isaac Sim や Omniverse、VLA の
-学習に先に詳しくならなくても、シミュレーションの環境を作り、デモを記録し、VLA を fine-tune して、どれだけうまく動くかを
-測れます。
-
 ## できること
 
 - **URDF から Isaac Sim に Pick & Place 環境を作る。** アームの可動範囲をもとに台・物体・箱・カメラを配置します。
-  NVIDIA のアセットライブラリからグリッパを取り付けたり、交換したりできます。[自分のロボットをシミュレーションする](guides/your-robot.md)。
+  NVIDIA のアセットライブラリからグリッパを取り付けたり、交換したりできます。[自分のロボットに当てはめる](guides/your-robot.md)。
 - **ロボットとカメラを確認する。** グリッパ・初期姿勢・カメラの配置を確かめ、設定に必要な質問に答えます。
   [ブラウザで設定を確認する](guides/view.md)。
 - **デモを記録する。** ロボットを自動で動かすコントローラかキーボードの遠隔操作で記録し、必要に応じて Isaac Lab Mimic で
