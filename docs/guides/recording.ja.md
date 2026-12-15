@@ -53,6 +53,8 @@ urdf2vla setup_teleoperation     --project projects/myrobot   # 手先が指令�
     1. *Isaac Sim WebRTC Streaming Client* を入れます（[Isaac Sim のドキュメント](https://docs.isaacsim.omniverse.nvidia.com/)
        の "Livestream Clients"）。
     2. urdf2vla を動かしているマシンにつなぎます（同じマシンなら `127.0.0.1`、そうでなければその IP アドレス）。
+       Brev などのクラウドの VM に公開のアドレスで接続するときは、`launch_sim` と同じく `--livestream 1 --public-ip <IPv4>` を
+       付けます（[Brev のガイド](brev.md#kit-livestream)）。
     3. 配信画面をクリックしてキー入力を受け取れるようにし、下のキーで操作します。
 
     記録は実時間に合わせて進むので、ロボットは見たままの速さで動きます。
@@ -99,24 +101,37 @@ task:
   container: klt_bin
 ```
 
+Franka で試すなら、この設定と 60 秒の操作時間が入った例から作れます: `urdf2vla init projects/franka --from examples/franka/project_mimic.yaml`。
+
 ```bash
-# 元のデモを自分で記録する: 別の端末で `urdf2vla teleop-keys` を実行する
-urdf2vla generate_mimic --project projects/myrobot --source-device socket --source-demos 5 --trials 100
-# スクリプトに記録させる（最初に流れを試すとき）
-urdf2vla generate_mimic --project projects/myrobot --source-demos 10 --trials 100
+# 1. 元のデモを自分で記録する（テレオペ）: socket なら別の端末で `urdf2vla teleop-keys` を実行する
+urdf2vla record_source_demos --project projects/myrobot --device socket --num-demos 5
+# 2・3. 記録した元のデモから Mimic で生成し、画像付きで記録する（テレオペをやり直さずに何度でも試せる）
+urdf2vla generate_mimic --project projects/myrobot --num-demos 100
+
+# 1〜3 を 1 つのコマンドで: スクリプトに記録させる（最初に流れを試すとき）
+urdf2vla generate_mimic --project projects/myrobot --source-device scripted --source-demos 10 --num-demos 100
 ```
+
+`generate_mimic` は、`--source-device` を省くと `record_source_demos` が記録した元のデモ（`datasets/<名前>_mimic_src.hdf5`）を
+使い、なければスクリプトで集めます。`setup_teleoperation` をやり直した後は、元のデモも記録し直します（古いと止まります）。
 
 1. **元のデモ** — `--source-demos` 個の成功したエピソードを、Mimic が使う姿勢と一緒に記録します
    （`datasets/demos_mimic_src.hdf5`）。既定ではスクリプトが記録し、`--source-device socket`（`urdf2vla teleop-keys` からの
-   キー入力）か `keyboard` では自分で操作して記録します。物体を容器に置いて離したエピソードだけを使います。R でエピソードを
-   やり直し、Esc で終わります。
-2. **生成** — Mimic が、物体を毎回新しい位置に置いて `--trials` 回試し、成功したものを残します
+   キー入力）か `keyboard` では自分で操作して記録します（`record_source_demos --device` も同じ）。`keyboard` では
+   `--livestream`（クラウドの VM なら `--livestream 1`）を付けると配信します。`generate_mimic --livestream` は 2・3 も配信します
+   （工程ごとに Isaac Sim を起動し直すので、工程ごとに接続し直します）。物体を容器に置いて離したエピソードだけを
+   使います。R でエピソードをやり直し、Esc で終わります。
+2. **生成** — Mimic が、物体を毎回新しい位置に置いて試し、成功したものを残します。成功が `--num-demos` 個（既定 10）に
+   なるか、失敗が `--max-failures` 回（既定は `--num-demos` の 2 倍）になったら止めます。`--num-demos` の代わりに `--trials` を
+   付けると、成功の数は決めずに試す回数で止めます
    （`datasets/demos_mimic_gen.hdf5`。行動だけ）。
 3. **記録** — 生成したエピソードを初期状態から再生し、カメラ画像付きでふつうの記録と同じく保存します
    （`datasets/demos.hdf5`。`collect_dataset` と同じ検査付き）。
 
-結果には 2 つの数が出ます。`--trials` 回のうち Mimic が生成に成功した数と、そのうちデータセットに記録できた数です。
-`--trials` は試す回数で、成功数の目標ではありません。
+結果の `summary` には、目標（`target_demos`）、試した回数（`attempts`）、Mimic が生成に成功した数（`generated_successes`）、
+そのうちデータセットに記録できた数（`recorded_demos`）が出ます。目標に届かなかったときは `warnings` で知らせます
+（お手本を作り直すか、`--max-failures` を増やします）。
 
 Franka の例（`task: {objects: [color_cube], container: klt_bin}`）では、元のデモ 10 個から **100 回中 75 回の生成に成功**し、
 75 個すべてを画像付きで記録できました。キューブは置く範囲の全体（向きは ±27°）に散らばります。RTX 5080 1 枚で約 45 分です（元のデモ 3 分、生成 23 分、記録 18 分）。

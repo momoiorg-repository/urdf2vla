@@ -91,6 +91,15 @@ def cmd_init(args) -> int:
         result.fail(f"{root}/project.yaml は既にあります（上書きするなら --force）")
         return _emit(result)
     template = None
+    from_model = getattr(args, "from_model", None)
+    if from_model:
+        from urdf2vla.models import PUBLISHED, example_for
+
+        example = example_for(from_model)
+        if example is None:
+            result.fail(f"知らないモデルです: {from_model}（--from-model に使えるもの: {', '.join(PUBLISHED)}）")
+            return _emit(result)
+        args.from_ = str(example)
     if args.from_:
         src = Path(args.from_).resolve()
         template = src.read_text()
@@ -101,11 +110,16 @@ def cmd_init(args) -> int:
         urdf = (src.parent / Path(raw_urdf).expanduser()).resolve()
     elif args.urdf:
         urdf = Path(args.urdf).expanduser().resolve()
+        if urdf.suffix == ".xacro":
+            result.fail(f"{urdf.name} は xacro です。先に URDF に展開してください: urdf2vla xacro {args.urdf} -o {Path(args.dir) / 'robot' / (urdf.name.split('.')[0] + '.urdf')}")
+            return _emit(result)
     else:
-        result.fail("--urdf か --from を指定してください")
+        result.fail("--urdf か --from（--from-model）を指定してください")
         return _emit(result)
     if not urdf.exists():
-        result.fail(f"URDF が見つかりません: {urdf}")
+        fetch = Path(args.from_).resolve().parent / "fetch_urdf.sh" if args.from_ else None
+        hint = f"（この例の URDF は同梱していません。先に bash {os.path.relpath(fetch)} で取得してください）" if fetch and fetch.exists() else ""
+        result.fail(f"URDF が見つかりません: {urdf}{hint}")
         return _emit(result)
     root.mkdir(parents=True, exist_ok=True)
     rel = os.path.relpath(urdf, root)
@@ -116,11 +130,73 @@ def cmd_init(args) -> int:
         text = re.sub(r"(?m)^(\s*urdf:\s*).*$", lambda m: m.group(1) + rel, template, count=1)
         if args.name:
             text = re.sub(r"(?m)^name:.*$", f"name: {args.name}", text, count=1)
+        if from_model:
+            from urdf2vla.models import pin_default_pose
+
+            text = pin_default_pose(text, from_model)
     else:
         text = PROJECT_TEMPLATE.format(name=args.name or root.name, urdf=rel)
     (root / "project.yaml").write_text(text)
     result.outputs["project"] = str(root / "project.yaml")
     result.next = ["inspect_robot"]
+    if from_model:
+        from urdf2vla.models import download, install_modality, model_dir
+
+        dest = model_dir(root, from_model)
+        if not args.no_download:
+            print(f"[urdf2vla] downloading {from_model} → {dest}（約 12 GB）", file=sys.stderr, flush=True)
+            try:
+                download(from_model, dest)
+            except Exception as e:  # noqa: BLE001  ネットワーク・認証の失敗はそのまま伝える
+                result.fail(f"{from_model} を取得できませんでした（{type(e).__name__}: {e}）。hf auth login を確かめるか、--no-download で作ってから hf download {from_model} --local-dir {dest} で取得してください。")
+                return _emit(result)
+            mod = install_modality(dest, root)
+            if mod is None:
+                result.fail(f"{dest} に urdf2vla_modality_*.py がありません（urdf2vla で学習したモデルではないかもしれません）")
+                return _emit(result)
+            result.outputs["modality"] = str(mod)
+        result.outputs["model"] = str(dest)
+        model_rel = os.path.relpath(dest, root)
+        result.data = {
+            "evaluate": f"urdf2vla evaluate_vla --project {args.dir} --model {model_rel} --episodes 20 --video",
+            "steps_before_evaluate": [s for s in PIPELINE if s not in ("collect_dataset", "convert_dataset", "train_vla", "evaluate_vla")],
+        }
+        if args.no_download:
+            result.warnings.append(f"モデルはまだ取得していません: hf download {from_model} --local-dir {dest} の後、"
+                                   f"{model_rel}/urdf2vla_modality_*.py を datasets/demos_gr00t/ にコピーしてください。")
+    return _emit(result)
+
+
+def cmd_xacro(args) -> int:
+    """xacro を URDF に展開する（ROS がなくても $(find pkg) を解決する）。"""
+    from urdf2vla.urdf.xacro_expand import expand
+
+    result = SkillResult(skill="xacro")
+    src = Path(args.file).expanduser()
+    if not src.exists():
+        result.fail(f"ファイルが見つかりません: {src}")
+        return _emit(result)
+    if args.output:
+        out = Path(args.output).expanduser()
+    elif src.name.endswith(".urdf.xacro"):
+        out = src.with_name(src.name[: -len(".xacro")])
+    else:
+        out = src.with_suffix(".urdf")
+    mappings = {}
+    for a in args.args:
+        if ":=" not in a:
+            result.fail(f"xacro の引数は name:=value の形で書いてください: {a}")
+            return _emit(result)
+        k, v = a.split(":=", 1)
+        mappings[k] = v
+    try:
+        used = expand(src, out, mappings, [Path(p).expanduser() for p in args.package_path])
+    except Exception as e:  # noqa: BLE001 - xacro の誤り（include・引数・パッケージ）をそのまま伝える
+        result.fail(f"xacro の展開に失敗しました: {e}")
+        return _emit(result)
+    result.outputs["urdf"] = str(out)
+    result.data["packages"] = used
+    result.next = ["init"]
     return _emit(result)
 
 
@@ -180,6 +256,21 @@ def cmd_status(args) -> int:
         stale = []
     if stale:
         out["stale"] = stale
+        try:  # 古い生成物があれば、次はそれを作り直すいちばん前の工程（その先に進むと古い設定のまま記録してしまう）
+            from urdf2vla.diagnosis_evidence import (
+                REGENERATED_BY,
+                project_override_drift,
+                task_selection_drift,
+            )
+
+            drift = project_override_drift(project) + task_selection_drift(project)
+            gens = [g for g in (REGENERATED_BY.get(d["file"]) for d in drift) if g in PIPELINE]
+            if gens:
+                first = min(gens, key=PIPELINE.index)
+                if not out["next"] or out["next"][0] not in PIPELINE or PIPELINE.index(first) < PIPELINE.index(out["next"][0]):
+                    out["next"] = [first]
+        except Exception:  # noqa: BLE001, S110 - next の補正の失敗で status を止めない
+            pass
     try:  # project.yaml・answers.yaml を、最後に実行した後に変えた工程。どの値が関係するかは分からないので、変えた値を使う工程からやり直す
         from urdf2vla.diagnosis_evidence import inputs_changed
 
@@ -295,10 +386,32 @@ def cmd_teleop_keys(args) -> int:
     return 0
 
 
+_PUBLIC_IP_SERVICES = ("https://checkip.amazonaws.com", "https://api.ipify.org")
+
+
+def _detect_public_ip() -> str | None:
+    """--livestream 1 で --public-ip がないとき、クライアントが接続する IPv4 を調べる（調べられなければ None）。
+    環境変数 URDF2VLA_PUBLIC_IP があればそれ、なければ外から見えるアドレスを返すサービスに聞く（クラウドの VM の公開 IP）。"""
+    import urllib.request
+
+    env = os.environ.get("URDF2VLA_PUBLIC_IP", "").strip()
+    if env:
+        return env
+    for url in _PUBLIC_IP_SERVICES:
+        try:
+            with urllib.request.urlopen(url, timeout=5) as response:  # 固定の https の URL
+                text = response.read(64).decode("ascii", "replace").strip()
+            ipaddress.IPv4Address(text)
+            return text
+        except (OSError, ValueError):
+            continue
+    return None
+
+
 def _livestream_problem(mode: int | None, public_ip: str | None) -> str | None:
-    """launch_sim の --livestream / --public-ip の組み合わせの誤り（なければ None）。"""
+    """--livestream / --public-ip の組み合わせの誤り（なければ None）。"""
     if (mode == 1) != (public_ip is not None):
-        return "--livestream 1 と --public-ip <IPv4> は一緒に指定してください。"
+        return "--public-ip は --livestream 1 と一緒に使います。"
     if public_ip is not None:
         try:
             ipaddress.IPv4Address(public_ip)
@@ -312,7 +425,14 @@ def _livestream_problem(mode: int | None, public_ip: str | None) -> str | None:
 
 def run_skill(name: str, args) -> int:
     spec = SKILLS[name]
-    if name == "launch_sim":
+    if name in ("launch_sim", "collect_dataset", "record_source_demos", "generate_mimic"):
+        if args.livestream == 1 and not args.public_ip:
+            args.public_ip = _detect_public_ip()
+            if args.public_ip is None:
+                result = SkillResult(skill=name)
+                result.fail("--livestream 1 の接続先（この VM の公開 IPv4）を自動で調べられませんでした。--public-ip <IPv4> で指定してください。")
+                return _emit(result)
+            print(f"[urdf2vla] 配信の接続先: {args.public_ip}（自動で調べました。配信クライアントの Server に入れます。違うときは --public-ip <IPv4>）", file=sys.stderr)
         problem = _livestream_problem(args.livestream, args.public_ip)
         if problem:
             result = SkillResult(skill=name)
@@ -371,8 +491,16 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("dir")
     s.add_argument("--urdf", help="ロボットの URDF")
     s.add_argument("--from", dest="from_", help="例の project.yaml から作る（examples/*/project.yaml）")
+    s.add_argument("--from-model", dest="from_model", help="公開した学習済みモデル（Hugging Face の ID）と同じロボット・初期姿勢で作り、モデルを training/ に取得する")
+    s.add_argument("--no-download", action="store_true", help="--from-model: モデルを取得しない（プロジェクトだけ作る）")
     s.add_argument("--name")
     s.add_argument("--force", action="store_true")
+
+    s = sub.add_parser("xacro", help="xacro を URDF に展開する（ROS がなくても $(find pkg) を、記述のリポジトリの package.xml から解決する）")
+    s.add_argument("file", help="展開する .xacro（例: robot/crx5ia.urdf.xacro）")
+    s.add_argument("args", nargs="*", help="xacro の引数 name:=value（例: ur_type:=ur5）")
+    s.add_argument("-o", "--output", help="書き出す URDF（既定: 同じ場所の .urdf）")
+    s.add_argument("--package-path", action="append", default=[], help="パッケージを探す追加のフォルダ（既定: .xacro のある git のリポジトリ全体）")
 
     s = sub.add_parser("skills", help="Skill 一覧")
     s.add_argument("--json", action="store_true")
@@ -414,6 +542,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "init":
             return cmd_init(args)
+        if args.cmd == "xacro":
+            return cmd_xacro(args)
         if args.cmd == "skills":
             return cmd_skills(args)
         if args.cmd == "status":

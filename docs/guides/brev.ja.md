@@ -210,6 +210,8 @@ Brev の **Public Port** と **Destination Port** を確認します。宛先ポ
     `STREAM_IPV4` は、手元から両方の公開ポートに接続できるエンドポイントの IPv4 アドレスに置き換えます。
     Brev にホスト名とポート番号が表示されている場合は、VM で `getent ahostsv4 PUBLIC_HOSTNAME` を実行し、
     ホスト名だけを検索します。モード `1` は Kit ビジュアライザーを有効にし、このアドレスをクライアントに通知します。
+    `--public-ip` を省略すると、urdf2vla が VM の外から見える IPv4 を自動で調べて、端末に表示します
+    （Brev の VM では、たいていそのまま使えます。公開ポートが別のアドレスにあるときだけ指定します）。
 
     ```bash
     urdf2vla launch_sim --project projects/brev_franka --livestream 1 --public-ip STREAM_IPV4

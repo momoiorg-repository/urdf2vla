@@ -1,0 +1,39 @@
+# Run the host-side test suite (no GPU, Isaac Sim or Docker needed) on every pull request and push to main.
+# The FANUC CRX-3iA URDF is fetched from FANUC's public repository so the bundled example's tests run too.
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.10", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install
+        run: pip install -e '.[dev]' xacro
+
+      - name: Fetch the FANUC CRX-3iA URDF (examples/crx3ia)
+        run: bash examples/crx3ia/fetch_urdf.sh
+
+      - name: Test
+        run: pytest -q -rs

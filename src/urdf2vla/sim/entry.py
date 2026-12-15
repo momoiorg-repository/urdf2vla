@@ -69,7 +69,7 @@ def main() -> None:
     launcher = {"headless": True, "enable_cameras": True, "require_kit": True}
     livestream = getattr(args, "livestream", None)
     if livestream:
-        # collect_dataset keeps its boolean flag. Isaac Lab selects the Kit visualizer for either mode.
+        # 1: 公開アドレス（PUBLIC_IP）をクライアントに通知する、2: プライベート。どちらでも Isaac Lab は Kit の可視化を選ぶ
         launcher["livestream"] = 2 if livestream is True else livestream
         if launcher["livestream"] == 1:
             os.environ["PUBLIC_IP"] = str(args.public_ip)

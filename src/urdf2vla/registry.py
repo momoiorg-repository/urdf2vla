@@ -14,6 +14,20 @@ class Arg:
     kwargs: dict[str, Any] = field(default_factory=dict)
 
 
+# Kit の WebRTC 配信（launch_sim、collect_dataset、generate_mimic の元のデモ）。
+# IPv4 かどうかはホスト CLI（run_skill）が検査し、誤りは JSON の結果で返す（argparse の型にすると JSON にならない）
+LIVESTREAM_ARGS = (
+    Arg(("--livestream",), {
+        "nargs": "?",
+        "type": int,
+        "choices": [1, 2],
+        "const": 2,
+        "help": "Kit を WebRTC で配信する（1: リモート接続、2: ローカル・プライベート接続。値の省略時は 2）",
+    }),
+    Arg(("--public-ip",), {"nargs": "?", "help": "--livestream 1 でクライアントが接続する VM の IPv4 アドレス（省略すると自動で調べる）"}),
+)
+
+
 @dataclass
 class SkillSpec:
     name: str
@@ -62,7 +76,7 @@ PIPELINE = [
     "evaluate_vla",
 ]
 # 標準の順にはないが、CLI から呼べる Skill（collect_dataset の代わりに使える）
-OPTIONAL = ["generate_mimic"]
+OPTIONAL = ["record_source_demos", "generate_mimic"]
 
 
 def skill(

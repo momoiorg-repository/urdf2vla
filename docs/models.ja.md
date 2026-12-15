@@ -53,19 +53,29 @@ urdf2vla で、ロボットの URDF から GR00T N1.7 の checkpoint まで通�
 
 失敗した 1 回は、洋梨を掴んだが持ち上げられなかった（`missed_grasp`）。
 
-## モデルを使う
+## モデルを使う {#use-a-model}
 
-同じロボットのプロジェクト（`examples/` の例）を用意し、その中にモデルをダウンロードして評価します。
+1 つのコマンドで、同じロボット・学習のときの初期姿勢のプロジェクトを作り、その中にモデル（約 12 GB）をダウンロードします。
 
 ```bash
-hf download umegan/urdf2vla-crx3ia-gr00t-n1.7 --local-dir projects/crx3ia/training/hf_crx3ia
-mkdir -p projects/crx3ia/datasets/demos_gr00t
-cp projects/crx3ia/training/hf_crx3ia/urdf2vla_modality_crx3ia.py projects/crx3ia/datasets/demos_gr00t/
+bash examples/crx3ia/fetch_urdf.sh      # FANUC だけ: URDF は同梱していない（Franka は同梱）
+urdf2vla init projects/crx3ia --from-model umegan/urdf2vla-crx3ia-gr00t-n1.7
+```
+
+続けて [チュートリアル](tutorial.md) の準備の工程（`inspect_robot` から `setup_teleoperation` まで。JSON の結果の
+`steps_before_evaluate` に並ぶ）を実行し、評価します。
+
+```bash
 urdf2vla evaluate_vla --project projects/crx3ia --model training/hf_crx3ia --episodes 20 --video
 ```
 
-`evaluate_vla` は `datasets/demos_gr00t/` の modality config からモデルの embodiment を登録するので、そこにコピーします。
-入力・出力・学習の詳細は Hugging Face のモデルカードにあります。
+`init --from-model` は、モデルの modality config を `datasets/demos_gr00t/` にもコピーします（`evaluate_vla` はそこから
+モデルの embodiment を登録する）。入力・出力・学習の詳細は Hugging Face のモデルカードにあります。
+
+!!! note "学習のときの初期姿勢から始める"
+    モデルは、学習したときの初期姿勢から始めないと動きません。FANUC のモデルは、手首が 90° 回った姿勢から始めると
+    20 回中 3 回しか成功しません。`evaluate_vla` は初期姿勢をモデルの `statistics.json` の関節の範囲と比べ、範囲の外の
+    関節があれば評価を始めずに止めます（[トラブルシューティング](troubleshooting.md#start-pose)）。
 
 学習し直す・自分の変種を学習するには、データセットをプロジェクトにダウンロードして `train_vla` を実行します。
 

@@ -33,13 +33,16 @@ urdf2vla doctor                    # 最初に実行環境を検査する（GPU 
 bash docker/build.sh               # 初回だけ（image urdf2vla/isaaclab_arena:b9e37c5 がなければ）。30〜60 分かかるので事前にユーザに伝える
 bash docker/run.sh                 # シミュレーション用コンテナ urdf2vla-sim。何度実行しても安全（止まっていれば起動するだけ）
 urdf2vla init projects/<name> --urdf <URDF の絶対パス>
+urdf2vla init projects/<name> --from-model <HF のモデル ID>   # 公開したモデルを試すとき（docs/models.md の表。同じロボット・学習の初期姿勢で作り、約 12 GB を取得する）
 urdf2vla status --project projects/<name>   # 各工程の状態と next
 urdf2vla <skill> --project projects/<name> [オプション]   # Skill の実行（オプションは `urdf2vla <skill> --help`）
 urdf2vla skills --json              # Skill 一覧（phase・入出力・前提）
 ```
 
-`.xacro` は直接読めないので、先に URDF に展開する（`xacro my.urdf.xacro -o robot.urdf`）。ROS 2 がないために
-`$(find パッケージ)` で止まるときは、`examples/ur5/fetch_urdf.sh` の代わりのモジュール（ament_index_python）を流用できる。
+`.xacro` は直接読めないので、先に URDF に展開する: `urdf2vla xacro <記述>/robot/<機種>.urdf.xacro -o projects/<name>/robot/<機種>.urdf`
+（ROS 不要。`$(find パッケージ)` を記述のリポジトリの `package.xml` から答える。xacro の引数は `name:=value`、別のリポジトリの
+パッケージは `--package-path`）。記述のリポジトリは `projects/<name>/robot/` に `git clone` すると、プロジェクトにまとまり、
+メッシュ（`package://`）も見つかる。通しの例: `docs/guides/from-scratch.md`。
 公開の URDF の例: FANUC CRX は `bash examples/crx3ia/fetch_urdf.sh`、Universal Robots は `bash examples/ur5/fetch_urdf.sh [ur5e など]`
 （どちらも ROS 2 不要）で取得し、`urdf2vla init projects/<name> --from examples/<例>/project.yaml` から始める。
 
@@ -64,6 +67,7 @@ urdf2vla skills --json              # Skill 一覧（phase・入出力・前提�
    同じマシンか同じ LAN・VPN から見るなら `urdf2vla launch_sim --project P --livestream`（モード 2）。
    Brev などのクラウドの VM に公開の endpoint 越しに接続するなら `--livestream 1 --public-ip <IPv4>`
    （クライアントが接続する VM の公開 IPv4。ホスト名しかなければ VM で `getent ahostsv4 <ホスト名>`）。
+   `--public-ip` を省略すると、VM の外から見える IPv4 を自動で調べて端末に出す（`[urdf2vla] 配信の接続先: …`）。
    49100/TCP と 47998/UDP を接続元の IP に絞って開ける必要がある（手順は docs/guides/brev.ja.md の「Isaac Sim の Kit ビューポートを配信する」）
 
 ## Phase 2 の流れ（データ収集）
@@ -72,8 +76,10 @@ urdf2vla skills --json              # Skill 一覧（phase・入出力・前提�
 8. `setup_teleoperation` — teleop 設定（`generated/teleop.yaml`）と、手先が指令どおり動くかの検査
 9. `collect_dataset --device scripted --num-demos N` — 自動操作で収集（人の操作は不要）。
    人が操作したいと言われたら `--device socket`（ユーザに別の端末で `urdf2vla teleop-keys` を実行してもらう）か
-   `--device keyboard --livestream`（WebRTC の画面にフォーカスしてキー操作）。`collect_dataset` の `--livestream` はモード 2
-   だけなので、Brev などの公開の endpoint 越しでは `--device socket` を使う。
+   `--device keyboard --livestream`（WebRTC の画面にフォーカスしてキー操作）。Brev などの公開の endpoint 越しでは
+   `launch_sim` と同じく `--livestream 1 --public-ip <IPv4>`。Mimic の元のデモのテレオペは `record_source_demos --device keyboard`
+   （同じ配信の引数）で記録し、`generate_mimic`（`--source-device` なし）がそれを使って生成・記録する。生成だけをやり直すときに
+   テレオペをやり直させない。`generate_mimic --livestream 1` は生成と記録も配信する（工程ごとに接続し直す）。`generate_mimic --num-demos N` は成功が N 個になるまで生成する（失敗が `--max-failures` 回で止める。`--trials` は試す回数で止める）。`generate_mimic --source-device ...` は 1〜3 を続けて実行する（scripted の確認用）。
    失敗したときは `build/collect_report.yaml` の `episodes`（`object_lift_m` = 物体が持ち上がったか、`object_to_target_m` など）と
    `snapshots/collect_fail_*.png` を見て、把持の失敗か置き場所の失敗かをユーザに説明する。
    把持の高さなどの調整は `project.yaml` の `overrides.teleop`（例: `grasp_height_offset: -0.01`）で行い、何を変えたか報告する。
@@ -87,6 +93,8 @@ GR00T の Skill はコンテナ urdf2vla-gr00t で動く（`bash docker/run.sh g
     ユーザに「大きな GPU のマシンに GR00T の image を用意し、train.sh の先頭に書いた `docker run` で学習する」と伝える。クラウドへのアップロードや HF への push は勝手にしない
 12. `evaluate_vla --replay --dataset <名前>` — 学習前の検証（変換データの行動をサーバが返す）。
     学習済みなら `evaluate_vla --model <checkpoint のディレクトリ>`。結果は `build/eval_report.yaml` と `snapshots/eval_*.png`
+    `--model` の評価は、初期姿勢がモデルの学習データ（checkpoint の statistics.json）の範囲の外なら始めずに止まる。
+    `--ignore-start-pose` を自分で付けて進めない。食い違いをユーザに伝え、学習のときの初期姿勢を聞く（docs/troubleshooting.md#start-pose）
 
 ## ユーザへの確認の仕方
 
@@ -134,7 +142,7 @@ urdf2vla answer --project P 'robot.gripper_joints=[joint7_R, joint7_L]' 'gripper
 - 双腕ロボットでは、VLA の state / action に両腕の関節と両グリッパを含める。`configure_camera` の `wrist` は腕ごとに
   展開されるため、既定のカメラは 4 台（左右の手先 + 左右の外部カメラ）。台は左右の肩の中央に置かれる。
   scripted 収集は物体に近い方の腕を使い、もう一方は初期姿勢のままグリッパを開いて保持する（既定の配置では毎回同じ腕）。
-  双腕では scripted 収集は設定の確認用。データは、ユーザが teleop で数個のデモを記録し（`generate_mimic --source-device socket`、
+  双腕では scripted 収集は設定の確認用。データは、ユーザが teleop で数個のデモを記録し（`record_source_demos --device socket`、
   別の端末で `urdf2vla teleop-keys`。N で腕を切替）、Mimic で増やす。Mimic は元のデモで掴んだ腕が作業し、もう一方は止まったまま
   （元のデモはすべて同じ腕で。混ざるとエラー）。scripted がうまくいかないロボット（OpenArm・Dual Scorpion など）で scripted の
   成功率を上げようとしない。`evaluate_vla --droid` は単腕だけ。2 本の腕をつなぐ root link に質量がないと

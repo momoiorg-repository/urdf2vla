@@ -159,8 +159,10 @@ def make_mimic_env_class(robot_cfg):
     return Urdf2VlaMimicEnv
 
 
-def make_mimic_env_cfg(task, generation_num_trials: int = 100, robot_cfg=None, working_arm: str | None = None):
-    """Mimic の設定: grasp（物体の座標で写す）→ place（容器の座標で写す）。generation_num_trials 回試す（成功するまで続けない）。
+def make_mimic_env_cfg(task, generation_num_trials: int = 100, robot_cfg=None, working_arm: str | None = None,
+                       target: int | None = None, max_failures: int | None = None):  # fmt: skip
+    """Mimic の設定: grasp（物体の座標で写す）→ place（容器の座標で写す）。target があれば成功が target 個になるまで続け、
+    失敗が max_failures 回になったら止める（Isaac Lab の generation_guarantee + max_num_failures）。なければ generation_num_trials 回試す。
     双腕では working_arm（元のデモで物体を掴んだ腕）が grasp → place、ほかの腕は 1 区間（座標を写さず元のデモのまま）。"""
     from isaaclab.envs.mimic_env_cfg import MimicEnvCfg, SubTaskConfig
     from isaaclab.utils import configclass
@@ -173,8 +175,14 @@ def make_mimic_env_cfg(task, generation_num_trials: int = 100, robot_cfg=None, w
             self.datagen_config.name = "urdf2vla_pick_place"
             for key, value in MIMIC_DATAGEN_CONFIG_DEFAULTS.items():
                 setattr(self.datagen_config, key, value)
-            self.datagen_config.generation_num_trials = generation_num_trials
-            self.datagen_config.generation_guarantee = False  # 試行回数で止める（成功数を保証するまで続けない）
+            if target:
+                assert max_failures, "成功数で止めるときは失敗の上限が要る（なければ終わらないことがある）"
+                self.datagen_config.generation_num_trials = target
+                self.datagen_config.generation_guarantee = True
+                self.datagen_config.max_num_failures = max_failures
+            else:
+                self.datagen_config.generation_num_trials = generation_num_trials
+                self.datagen_config.generation_guarantee = False  # 試行回数で止める（成功数を保証するまで続けない）
             common = dict(selection_strategy="nearest_neighbor_object", selection_strategy_kwargs={"nn_k": 3},
                           action_noise=0.003, num_interpolation_steps=5, num_fixed_steps=0, apply_noise_during_interpolation=False)  # fmt: skip
             if robot_cfg is None or len(robot_cfg.arms) == 1:

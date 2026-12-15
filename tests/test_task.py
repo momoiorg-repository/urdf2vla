@@ -153,3 +153,17 @@ def test_ur5_example_needs_no_questions_and_faces_the_table(tmp_path, capsys):
     assert cfg["grippers"][0]["mount_link"] == "tool0" and cfg["arms"][0]["approach_axis"][2] > 0.99
     task = yaml.safe_load((proj / "generated/task.yaml").read_text())
     assert task["table"]["center"][0] > 0.3  # 台はロボットの正面（+x）
+
+
+def test_franka_mimic_example_is_one_cube_into_the_bin_with_a_longer_episode(tmp_path, capsys):
+    """examples/franka/project_mimic.yaml: テレオペ + Mimic 用（物体 1 つと容器、1 回 60 秒）。"""
+    example = Path(__file__).resolve().parent.parent / "examples" / "franka" / "project_mimic.yaml"
+    proj = tmp_path / "franka"
+    assert run(capsys, "init", str(proj), "--from", str(example))["status"] == "ok"
+    for skill in ("inspect_robot", "configure_robot"):
+        assert run(capsys, skill, "--project", str(proj))["status"] == "ok"
+    assert run(capsys, "configure_task", "--project", str(proj))["status"] == "ok"
+    task = TaskConfig.model_validate(yaml.safe_load((proj / "generated/task.yaml").read_text()))
+    assert [o.key for o in task.objects] == ["color_cube"]
+    assert task.target.is_container and task.target.key == "klt_bin"
+    assert task.episode_length_s == 60

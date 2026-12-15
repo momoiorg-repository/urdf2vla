@@ -7,7 +7,8 @@
 #   進み具合:   bash docker/brev_setup.sh --status      （ログ: /var/log/urdf2vla-setup.log）
 #
 # すること（各段階は終わると印を残す。もう一度実行すると、終わっていない段階からやり直す）:
-#   1. NVIDIA ドライバが 580 より古ければ 580 に上げて再起動する（再起動の後は systemd が続きを実行する）
+#   1. NVIDIA ドライバが 580 より古ければ 580 に上げ、再起動せずに kernel module を入れ替える（できなければ再起動し、
+#      再起動の後は systemd が続きを実行する）
 #   2. システムのディスクが足りなければ、Docker の保存先を空きの大きいディスクに移す
 #   3. GPU の CDI の定義を作り、コンテナから GPU が見えることを確かめる
 #   4. urdf2vla を使うユーザを docker グループに入れる
@@ -85,6 +86,56 @@ stage() {  # stage <名前> <コマンド...>: 印がなければ実行し、成
   log "[$name] 完了"
 }
 
+GPU_SERVICES=(nvidia-dcgm dcgm nvidia-persistenced nvidia-fabricmanager gdrcopy)  # GPU や nvidia の module を使うサービス
+NVIDIA_MODULES=(nvidia_uvm nvidia_drm nvidia_modeset nvidia_peermem nvidia)  # 外す順（使う側から）
+SYS_MODULE="${URDF2VLA_SYS_MODULE:-/sys/module}"
+
+loaded() { [[ -d "$SYS_MODULE/$1" ]] && lsmod | awk 'NR > 1 {print $1}' | grep -qx "$1"; }
+
+unload_module() {  # unload_module <名前>: その module を使う module（holders。gdrdrv など）を先に外してから外す
+  local m=$1 h
+  loaded "$m" || return 0
+  for h in "$SYS_MODULE/$m/holders"/*; do
+    [[ -e "$h" ]] || continue
+    h="$(basename "$h")"
+    unload_module "$h" || return 1
+    [[ " ${NVIDIA_MODULES[*]} " == *" $h "* ]] || EXTRA_MODULES+=("$h")
+  done
+  if ! rmmod "$m"; then
+    log "$m を外せません。GPU を使っているもの: $(fuser -v /dev/nvidia* 2>&1 | tr -s ' \n' ' ' || true)"
+    return 1
+  fi
+}
+
+reload_driver() {  # 再起動せずに、入れたばかりのドライバの kernel module に入れ替える。できなければ 1（呼び出し側が再起動する）
+  local want s m rc=0
+  local stopped=()
+  EXTRA_MODULES=()
+  want="$(modinfo -F version nvidia 2>/dev/null | cut -d. -f1 || true)"
+  if [[ -z "$want" || "$want" -lt $DRIVER_MIN ]]; then
+    log "この kernel（$(uname -r)）用の nvidia の module が ${want:-（見つからない）}です。入れ替えられません"
+    return 1
+  fi
+  log "再起動せずに、kernel module を $want に入れ替えます（GPU を使うサービスを止めて、古い module を外す）"
+  for s in "${GPU_SERVICES[@]}"; do
+    if systemctl is-active --quiet "$s" 2>/dev/null && systemctl stop "$s"; then stopped+=("$s"); fi
+  done
+  for m in "${NVIDIA_MODULES[@]}"; do
+    unload_module "$m" || { rc=1; break; }
+  done
+  if [[ $rc -eq 0 ]]; then
+    modprobe nvidia && modprobe nvidia_uvm || rc=1
+    modprobe nvidia_modeset || true
+    modprobe nvidia_drm || true
+    command -v nvidia-modprobe >/dev/null && { nvidia-modprobe -u -c=0 || true; }
+  fi
+  [[ ${#EXTRA_MODULES[@]} -eq 0 ]] || log "一緒に外した module: ${EXTRA_MODULES[*]}（入れ直します。urdf2vla は使いません）"
+  for m in "${EXTRA_MODULES[@]}"; do modprobe "$m" || log "$m を入れ直せませんでした（urdf2vla は使わないので、続けます）"; done
+  for s in "${stopped[@]}"; do systemctl start "$s" || log "$s を起動し直せませんでした"; done
+  [[ $rc -eq 0 ]] || return 1
+  [[ "$(driver_major || echo 0)" -ge $DRIVER_MIN ]]
+}
+
 step_driver() {
   local cur prev held old
   cur="$(driver_major || true)"
@@ -94,6 +145,10 @@ step_driver() {
   fi
   # 新しいドライバを入れた後、再起動するまでは nvidia-smi が動かない（新しい userspace と古い kernel module）
   if [[ -f "$STATE/driver.installed" ]]; then
+    if reload_driver; then
+      log "NVIDIA ドライバ $(driver_major)（再起動せずに入れ替えました）"
+      return 0
+    fi
     log "ドライバ $DRIVER_MIN を入れましたが、動いているのは ${cur:-（nvidia-smi が動かない）}です。再起動していなければ sudo reboot、していれば: ${DOCS}#driver"
     return 1
   fi
@@ -125,8 +180,19 @@ step_driver() {
   [[ -z "$old" ]] || "${apt[@]}" purge $old
   "${apt[@]}" install "nvidia-driver-$DRIVER_MIN-open" "nvidia-utils-$DRIVER_MIN" "nvidia-compute-utils-$DRIVER_MIN"
   touch "$STATE/driver.installed"
+  if reload_driver; then
+    log "ドライバ $(driver_major) を入れ、再起動せずに入れ替えました"
+    return 0
+  fi
+  log "kernel module を入れ替えられませんでした。再起動して入れ替えます"
   if [[ "${URDF2VLA_UNDER_SYSTEMD:-0}" == 1 ]]; then
     set_status "rebooting: driver"
+    # すぐに再起動すると、この unit を待っている Brev の Setup script が途中で切れ、Brev は「Build failed」にする。
+    # 再起動を 1 分後に予約して、この実行は成功で終える。再起動の後、enable してある unit が続きを実行する
+    if systemd-run --unit=urdf2vla-reboot --on-active=60 --timer-property=AccuracySec=1s systemctl reboot >/dev/null; then
+      log "ドライバ $DRIVER_MIN を入れました。1 分後に再起動します（再起動の後、続きを自動で実行します）"
+      return 75
+    fi
     log "ドライバ $DRIVER_MIN を入れました。再起動します（再起動の後、続きを自動で実行します）"
     systemctl reboot
     sleep 600
@@ -265,7 +331,7 @@ for e in json.load(open(sys.argv[1])).get("errors", []):
 EOF
       ;;
     running*) echo "urdf2vla: セットアップ中（${s#running: }）。進み具合: tail -f $LOG" ;;
-    rebooting*) echo "urdf2vla: ドライバを入れて再起動しています。再起動の後、続きを自動で実行します（tail -f $LOG）" ;;
+    rebooting*) echo "urdf2vla: ドライバを入れて再起動します（1 分以内）。再起動の後、続きを自動で実行します（tail -f $LOG）" ;;
     "reboot needed"*) echo "urdf2vla: ドライバを入れました。sudo reboot の後、もう一度 bash ${repo:-.}/docker/brev_setup.sh を実行してください" ;;
     failed*) echo "urdf2vla: セットアップが「${s#failed: }」で止まりました。ログ: $LOG。直してから bash ${repo:-.}/docker/brev_setup.sh で続きから（${DOCS}）" ;;
     *) echo "urdf2vla: セットアップはまだ始まっていません（bash docker/brev_setup.sh）" ;;
@@ -425,4 +491,4 @@ main() {
   return "$rc"
 }
 
-main "$@"
+[[ "${URDF2VLA_SETUP_SOURCE_ONLY:-0}" == 1 ]] || main "$@"

@@ -7,6 +7,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 EXTRA=()
+OWNED=()   # named volume のうち、実行ユーザに渡す所（コンテナの中のパス）
 if [[ "${1:-}" == "gr00t" ]]; then
   shift
   NAME="${URDF2VLA_GR00T_CONTAINER:-urdf2vla-gr00t}"
@@ -17,6 +18,10 @@ else
   NAME="${URDF2VLA_CONTAINER:-urdf2vla-sim}"
   IMAGE="${URDF2VLA_IMAGE:-urdf2vla/isaaclab_arena:b9e37c5}"
   VOL="urdf2vla-sim"   # Isaac Sim 6.2 のキャッシュ（シェーダ・拡張）
+  # Kit のシェーダのキャッシュ（初めての起動で数分かけて作る）は image の中の /isaac-sim/kit/cache に書かれるので、
+  # named volume にしてコンテナを作り直しても残す（Isaac Sim の Docker の手順と同じ）
+  EXTRA=(-v "${VOL}-kit-cache":/isaac-sim/kit/cache)
+  OWNED=(/isaac-sim/kit/cache)
 fi
 
 if [[ "${1:-}" == "--rm" ]]; then
@@ -56,5 +61,5 @@ for _ in $(seq 1 30); do
   sleep 1
 done
 # named volume はコンテナ内で root 所有になるので、実行ユーザに渡す
-docker exec "$NAME" bash -c "mkdir -p /home/$(id -un)/.local/share && chown -R $(id -u):$(id -g) /home/$(id -un)/.local /home/$(id -un)/.nv"
+docker exec "$NAME" bash -c "mkdir -p /home/$(id -un)/.local/share && chown -R $(id -u):$(id -g) /home/$(id -un)/.local /home/$(id -un)/.nv ${OWNED[*]}"
 echo "[urdf2vla] created $NAME from $IMAGE"

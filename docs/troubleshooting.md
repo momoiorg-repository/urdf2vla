@@ -177,6 +177,22 @@ the HDF5). The problems are listed in the result's `data.dataset_problems`.
 | `never_released` | It lifted the object and never opened. | See `gripper_timing` and `release_check` above. |
 | `released_off_target` | It let go, but not in the container. | The model hasn't learned where to go: more demonstrations or training steps. |
 
+### Evaluation stops: the starting pose doesn't match the model {#start-pose}
+
+`evaluate_vla --model` compares the robot's starting pose (`robot.default_pose`) with the joint ranges in the model's
+training data (`statistics.json` in the checkpoint). Every training episode starts from the starting pose, so a joint
+outside those ranges means you start somewhere the model has never seen, and it will almost always fail. The FANUC
+CRX-3iA model scored 3/20 with its wrist turned by 90° (J6 = 1.25 instead of −0.3208); the wrist camera's image was
+rotated too.
+
+- **A published model:** create the project with `urdf2vla init <dir> --from-model <model>` ([Use a model](models.md#use-a-model)),
+  which writes the training pose.
+- **Your own model:** set `robot.default_pose` to the pose you recorded the demonstrations from (`answers.yaml` or
+  `project.yaml`) and redo from `configure_robot`.
+- **On purpose** (testing the model from another pose): add `--ignore-start-pose`; the mismatch becomes a warning.
+
+The check catches a joint outside the training range. A pose inside the ranges can still differ from the training pose.
+
 ## Environment problems
 
 Run `urdf2vla doctor` first: it checks all of these and prints the fix for each.

@@ -70,7 +70,7 @@ def make_task(c):
         def get_mimic_env_cfg(self, arm_mode):
             from urdf2vla.sim.mimic import make_mimic_env_cfg
 
-            return make_mimic_env_cfg(task, c.mimic_trials, c.robot, c.mimic_working_arm)
+            return make_mimic_env_cfg(task, c.mimic_trials, c.robot, c.mimic_working_arm, c.mimic_target, c.mimic_max_failures)
 
         def get_metrics(self):
             return []

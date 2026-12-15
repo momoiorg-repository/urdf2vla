@@ -108,7 +108,7 @@ def parse_urdf(path: str | Path) -> UrdfModel:
     if not path.exists():
         raise UrdfError(f"URDF が見つかりません: {path}")
     if path.suffix == ".xacro" or path.name.endswith(".urdf.xacro"):
-        raise UrdfError(f"{path.name} は xacro です。先に `xacro {path.name} > robot.urdf` で URDF に展開してください。")
+        raise UrdfError(f"{path.name} は xacro です。先に URDF に展開し（urdf2vla xacro {path} -o <プロジェクト>/robot/<名前>.urdf。ROS 2 があれば xacro でもよい）、project.yaml の robot.urdf をその URDF にしてください。")
     try:
         root = ET.parse(path).getroot()
     except ET.ParseError as e:

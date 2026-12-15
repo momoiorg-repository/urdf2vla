@@ -1,6 +1,6 @@
 """メッシュパスの解決と、シミュレータに渡す正規化 URDF の生成。
 
-- package://<pkg>/... は URDF の親ディレクトリを遡って <pkg>（package.xml の name 一致）を探す
+- package://<pkg>/... は URDF の親ディレクトリを遡って <pkg>（package.xml の name 一致）を探し、無ければ URDF のフォルダの下（深さ 4 まで）を探す
 - 絶対パスはホストにそのまま無ければ、コンテナ側パスとみなして runtime.yaml の mounts で解決し、
   それでも無ければ末尾の部分パスで URDF の親ディレクトリと package_paths の下を探す
 - 正規化 URDF では全メッシュをシミュレータから見える絶対パスに書き換え、空の root link（world）を外す
@@ -42,7 +42,19 @@ def _find_package(start: Path, pkg: str, extra: list[Path]) -> Path | None:
                 return c
         elif c.name == pkg and c.is_dir() and (c / "meshes").is_dir():
             return c
-    return None
+    # 記述のリポジトリを URDF のフォルダの下に置いたとき（projects/<名前>/robot/<記述のリポジトリ>/<パッケージ>/）
+    return _packages_below(start).get(pkg)
+
+
+_BELOW: dict[Path, dict[str, Path]] = {}
+
+
+def _packages_below(start: Path) -> dict[str, Path]:
+    from urdf2vla.urdf.xacro_expand import find_packages
+
+    if start not in _BELOW:
+        _BELOW[start] = find_packages([start], max_depth=4)
+    return _BELOW[start]
 
 
 def _exists(p: Path) -> bool:

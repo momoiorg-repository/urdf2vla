@@ -80,8 +80,9 @@ def _subset_diff(want: Any, have: Any, path: str) -> list[dict]:
 
 def override_drift(ctx) -> list[dict]:
     """project.yaml の overrides のうち、生成された設定に入っていない値（設定を変えた後に作り直していない）。
-    生成するときに overrides をそのまま上から重ねる（Project.write_generated）ので、作り直した後は必ず含まれる。"""
-    return project_override_drift(ctx.project)
+    生成するときに overrides をそのまま上から重ねる（Project.write_generated）ので、作り直した後は必ず含まれる。
+    task の物体・置き場所の選択（task_selection_drift）も含める。"""
+    return project_override_drift(ctx.project) + task_selection_drift(ctx.project)
 
 
 def project_override_drift(project) -> list[dict]:
@@ -103,16 +104,44 @@ def project_override_drift(project) -> list[dict]:
     return out
 
 
+def task_selection_drift(project) -> list[dict]:
+    """project.yaml の task.objects・task.container（物体と置き場所の選択）と、generated/task.yaml の違い。
+    configure_task は開きに入らない物体を警告を出して除くので、選んだ物体が足りないことは違いにしない。
+    生成された物体に、いま選んでいない物体があるとき（選び直した後に作り直していない）だけを返す。"""
+    import yaml
+
+    spec = project.config().get("task") or {}
+    path = project.root / "generated" / "task.yaml"
+    if not spec or not path.exists():
+        return []
+    try:
+        have = yaml.safe_load(path.read_text()) or {}
+    except yaml.YAMLError:
+        return []
+    out = []
+    if spec.get("objects"):
+        gen = [o.get("key") for o in have.get("objects") or []]
+        if set(gen) - set(spec["objects"]):
+            out.append({"key": "task.objects", "override": list(spec["objects"]), "generated": gen, "file": "generated/task.yaml"})
+    if "container" in spec:
+        gen_c = (have.get("target") or {}).get("key")
+        if gen_c is not None and (spec["container"] or "disc") != gen_c:
+            out.append({"key": "task.container", "override": spec["container"], "generated": gen_c, "file": "generated/task.yaml"})
+    return out
+
+
 def stale_warnings(project, skill: str | None = None) -> list[str]:
-    """skill より前の工程が作る生成物に、project.yaml の overrides が入っていなければ警告の文（skill なしなら全部）。"""
+    """skill より前の工程が作る生成物に、project.yaml の overrides（と task の物体・置き場所の選択）が入っていなければ警告の文
+    （skill なしなら全部）。"""
     from urdf2vla.registry import PIPELINE
 
     out = []
-    for d in project_override_drift(project):
+    drift = [(d, f"overrides.{d['key']}") for d in project_override_drift(project)] + [(d, d["key"]) for d in task_selection_drift(project)]
+    for d, where in drift:
         gen = REGENERATED_BY.get(d["file"])
         if skill is not None and (gen not in PIPELINE or skill not in PIPELINE or PIPELINE.index(gen) >= PIPELINE.index(skill)):
             continue
-        out.append(f"project.yaml の overrides.{d['key']}（{d['override']!r}）が {d['file']} に入っていません（今は {d['generated']!r}）。"
+        out.append(f"project.yaml の {where}（{d['override']!r}）が {d['file']} に入っていません（今は {d['generated']!r}）。"
                    f"設定を変えた後に {gen} を再実行していません。{gen} から再実行してください。")
     return out
 

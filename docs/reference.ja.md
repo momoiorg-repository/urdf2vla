@@ -5,9 +5,10 @@
 | コマンド | すること |
 |---|---|
 | `urdf2vla doctor [--offline]` | マシンを検査する: GPU ドライバ、Docker と NVIDIA Container Toolkit、image とコンテナ、ディスク、NVIDIA のアセットサーバ、Hugging Face の GR00T のモデルへのアクセス。何も変更せず、問題ごとに直し方を示す。`--offline` はネットワークの 2 つの検査（アセットサーバと Hugging Face）を省く |
-| `urdf2vla init DIR --urdf URDF` | URDF のプロジェクトを作る。`--from examples/<robot>/project.yaml` で例から作る |
+| `urdf2vla init DIR --urdf URDF` | URDF のプロジェクトを作る。`--from examples/<robot>/project.yaml` で例から、`--from-model <HF のモデル>` で[公開したモデル](models.md#use-a-model)から（同じロボット・学習の初期姿勢で）作り、モデルを取得する |
+| `urdf2vla xacro FILE.xacro [name:=value …] [-o OUT.urdf] [--package-path DIR]` | ロボットの記述の xacro を、ROS なしで URDF に展開する。`$(find pkg)` は記述のリポジトリの `package.xml` から（ROS 2 を読み込んでいればそこからも）答える。既定の出力は同じ場所の `.urdf`。[例](guides/from-scratch.md#xacro) |
 | `urdf2vla <工程> --project DIR [オプション]` | 工程を 1 つ実行する（下記）。`urdf2vla <工程> --help` でオプション一覧 |
-| `urdf2vla status --project DIR` | 各工程の最後の結果と、次に実行するもの。`overrides` の値が入っていない生成物は `stale` に、最後に実行した後に `project.yaml`・`answers.yaml` が変わった工程は `inputs_changed_after` に出る |
+| `urdf2vla status --project DIR` | 各工程の最後の結果と、次に実行するもの。`overrides` の値や `task.objects`・`task.container` の選択が入っていない生成物は `stale` に出て、`next` はそれを作り直す工程になる。最後に実行した後に `project.yaml`・`answers.yaml` が変わった工程は `inputs_changed_after` に出る |
 | `urdf2vla answer --project DIR key=value …` | 質問への回答を `answers.yaml` に記録する。値は YAML: `'robot.default_pose={j1: 0.0, j2: 0.3}'` |
 | `urdf2vla show --project DIR <名前>` | 生成されたファイルを表示する（例: `robot_metadata`, `robot_config`） |
 | `urdf2vla diagnose --project DIR` | 最後に失敗した工程の原因の候補を、根拠の事実と確かめ方とともに示す（[読み方](troubleshooting.md#diagnose)）。何も変更しない |

@@ -28,7 +28,8 @@ attach one and how to swap it for another. To try the full workflow with a bundl
     ```
 
     Other CRX models expand the same way — `bash examples/crx3ia/fetch_urdf.sh crx10ia_l` (also `crx5ia`, `crx10ia`,
-    `crx10ia_lp`, `crx20ia_l`, `crx30ia`). urdf2vla is tested with the CRX-3iA.
+    `crx10ia_lp`, `crx20ia_l`, `crx30ia`). The example files (`examples/crx3ia/`) are tested with the CRX-3iA. All seven
+    models were run through Mimic with the steps in [Build a robot from its description, from scratch](from-scratch.md#verified).
 
 === "Universal Robots UR5"
 
@@ -68,9 +69,10 @@ attach one and how to swap it for another. To try the full workflow with a bundl
     - **There is a gripper** — in the URDF, or one you [attach from NVIDIA's asset library](#simready).
       Supported today: one- or two-arm robots with a two-finger gripper (see [Dual-arm robots](#dual-arm-robots)).
 
-    A xacro file has to be expanded first: `xacro my_robot.urdf.xacro -o my_robot.urdf`.
-    If it stops at `$(find my_description)` because ROS 2 isn't installed, source ROS 2, or reuse the small stand-in
-    in `examples/ur5/fetch_urdf.sh`.
+    A xacro file has to be expanded first. `urdf2vla xacro my_robot.urdf.xacro -o my_robot.urdf` works without ROS: it
+    answers `$(find my_description)` from the `package.xml` files in the description repository (with ROS 2 sourced, the
+    plain `xacro` gives the same URDF). [Build a robot from its description, from scratch](from-scratch.md) goes
+    through it step by step, from `git clone` of the description to Mimic.
 
     Besides the FANUC CRX-3iA, the UR5 and the Franka, the **KUKA LBR iiwa 14** and the **Kinova Gen3** went from their public
     URDFs to recorded demonstrations with these steps.
@@ -244,7 +246,8 @@ With the CRX-3iA you'll see:
   raises its wrist by the gripper's length, so urdf2vla checks with inverse kinematics that the hand can reach the
   whole work area pointing down, and brings the table in until it can.
 - **`import_robot`** — `needs_input`: FANUC's zero pose doesn't point the hand at the table, so it proposes a starting
-  pose found by inverse kinematics and asks `robot.default_pose`.
+  pose found by inverse kinematics and asks `robot.default_pose`. The proposal is the pose the
+  [published FANUC model](../models.md#crx3ia) was trained from.
 
 Answer on the command line, then run the step named in `next` and continue:
 

@@ -119,3 +119,13 @@ class TaskConfig(BaseModel):
     def control_hz(self) -> float:
         """実効の制御周期（データセットの fps はこの値）。"""
         return 1.0 / (self.sim_dt * self.physics_steps_per_control)
+
+
+def mimic_task_message(n_objects: int, container: bool) -> str:
+    """Mimic の条件（物体 1 つと容器）を満たさないときのエラー文。何を変えるかを書く。"""
+    want = []
+    if n_objects != 1:
+        want.append(f"task.objects を 1 つ（例: [color_cube]。いまは {n_objects} つ）")
+    if not container:
+        want.append("task.container を容器（klt_bin または plastic_tray）")
+    return "Mimic は物体 1 つと容器のタスクで使います。project.yaml の " + "、".join(want) + "にし、configure_task からやり直してください。"
