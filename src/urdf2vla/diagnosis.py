@@ -726,6 +726,17 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
         f_t = facts.add("置き場所と、それが容器（アセットのあるもの）か", {"key": target.get("key"), "container": container},
                         "generated/task.yaml: target.key・target.asset")
         bad = len(objs) != 1 or not container
+        # project.yaml ではもう条件を満たしている（選び直した後に configure_task を再実行していない）なら、設定の変更は要らない
+        spec = (ctx.project_yaml().get("task") or {})
+        spec_objs = spec.get("objects")
+        spec_ok = spec_objs is not None and len(spec_objs) == 1 and spec.get("container", "klt_bin") not in (None, "disc")
+        if bad and spec_ok:
+            f_s = facts.add("project.yaml の task（物体・置き場所の選択）", spec, "project.yaml: task")
+            c = _cand("mimic_task_not_one_object_container", "Mimic の条件（物体 1 つと容器）を、いまのタスクが満たしていない。",
+                      "not_supported", [], [f_s],
+                      how_to_check="project.yaml の task はすでに条件を満たしている。generated/task.yaml が古くないか（configure_task を再実行したか）を見る。",
+                      rerun_from="configure_task")
+            return "mimic.task_not_one_object_container", [c]
         want = []
         if len(objs) != 1:
             want.append("task.objects を 1 つ（例: [color_cube]）")
@@ -1027,7 +1038,7 @@ def build_diagnosis(project: Project, skill: str, last: SkillResult, log_tail: s
 
     drift = override_drift(ctx)
     if drift:
-        f_dr = facts.add("project.yaml の overrides のうち、生成された設定に入っていない値（設定の後に作り直していない）", drift,
+        f_dr = facts.add("project.yaml の overrides（と task の物体・置き場所）のうち、生成された設定に入っていない値（設定の後に作り直していない）", drift,
                          "computed: project.yaml の overrides と generated/*.yaml の同じ場所の比較", "computed")
         gens = sorted({REGENERATED_BY[d["file"]] for d in drift if d["file"] in REGENERATED_BY}, key=lambda k: _pipeline_index(k))
         from urdf2vla.project import file_hash

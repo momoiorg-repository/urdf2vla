@@ -260,9 +260,11 @@ def cmd_status(args) -> int:
             from urdf2vla.diagnosis_evidence import (
                 REGENERATED_BY,
                 project_override_drift,
+                task_selection_drift,
             )
 
-            gens = [g for g in (REGENERATED_BY.get(d["file"]) for d in project_override_drift(project)) if g in PIPELINE]
+            drift = project_override_drift(project) + task_selection_drift(project)
+            gens = [g for g in (REGENERATED_BY.get(d["file"]) for d in drift) if g in PIPELINE]
             if gens:
                 first = min(gens, key=PIPELINE.index)
                 if not out["next"] or out["next"][0] not in PIPELINE or PIPELINE.index(first) < PIPELINE.index(out["next"][0]):

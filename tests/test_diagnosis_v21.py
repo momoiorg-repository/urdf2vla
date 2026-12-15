@@ -407,3 +407,43 @@ def test_mimic_needs_one_object_and_a_container(tmp_path):
     _write(tmp_path, "generated/task.yaml", {"objects": [{"key": "color_cube"}], "target": {"key": "disc", "pos": [0.6, -0.15]}})
     fix = _diag(Project(tmp_path), "record_source_demos")["recommended_fix"]
     assert "task.container" in fix["change"] and "task.objects" not in fix["change"]
+
+
+def test_status_sees_a_new_object_choice_before_configure_task(tmp_path):
+    # 第3回の練習: task.objects を 4 つから 1 つにしたが configure_task を再実行していない。status は configure_task に戻す
+    import subprocess
+    import sys
+
+    from urdf2vla.diagnosis_evidence import stale_warnings
+
+    _write(tmp_path, "project.yaml", {"name": "t", "robot": {"urdf": "robot.urdf"}, "task": {"objects": ["color_cube"], "container": "klt_bin"}})
+    _write(tmp_path, "generated/task.yaml", {"objects": [{"key": k} for k in ("apple", "lime", "pear", "color_cube")], "target": {"key": "klt_bin"}})
+    done = ["inspect_robot", "configure_robot", "configure_task", "configure_camera", "import_robot", "launch_sim", "configure_vla_interface", "setup_teleoperation"]
+    (tmp_path / "state.json").write_text(json.dumps({k: {"status": "ok"} for k in done}))
+    w = stale_warnings(Project(tmp_path))
+    assert len(w) == 1 and "task.objects" in w[0] and "overrides" not in w[0] and "configure_task" in w[0]
+    out = subprocess.run([sys.executable, "-c", "import sys; from urdf2vla.cli import main; sys.exit(main())", "status", "--project", str(tmp_path)],
+                         capture_output=True, text=True, check=False)
+    assert json.loads(out.stdout)["next"] == ["configure_task"]
+    # 置き場所を変えたときも
+    _write(tmp_path, "generated/task.yaml", {"objects": [{"key": "color_cube"}], "target": {"key": "disc"}})
+    assert ["task.container" in x for x in stale_warnings(Project(tmp_path))] == [True]
+    # configure_task が開きに入らない物体を除いた（選んだものより少ない）のは、古い生成物ではない
+    _write(tmp_path, "project.yaml", {"name": "t", "robot": {"urdf": "robot.urdf"}, "task": {"objects": ["apple", "color_cube"]}})
+    _write(tmp_path, "generated/task.yaml", {"objects": [{"key": "color_cube"}], "target": {"key": "klt_bin"}})
+    assert stale_warnings(Project(tmp_path)) == []
+
+
+def test_mimic_error_after_choosing_one_object_but_not_regenerating(tmp_path):
+    # project.yaml ではもう物体 1 つ。configure_task を再実行していないだけなら、設定は変えずに configure_task から
+    _write(tmp_path, "project.yaml", {"name": "t", "robot": {"urdf": "robot.urdf"}, "task": {"objects": ["color_cube"], "container": "klt_bin"}})
+    _write(tmp_path, "generated/task.yaml", {"objects": [{"key": k} for k in ("apple", "lime", "pear", "color_cube")],
+                                             "target": {"key": "klt_bin", "asset": "https://example/klt.usd", "pos": [0.6, -0.15]}})
+    err = "Mimic は物体 1 つと容器のタスクで使います。project.yaml の task.objects を 1 つ（例: [color_cube]。いまは 4 つ）にし、configure_task からやり直してください。"
+    _write(tmp_path, "logs/latest_record_source_demos.json", SkillResult(skill="record_source_demos", status="error", errors=[err]).model_dump_json())
+    d = _diag(Project(tmp_path), "record_source_demos")
+    _check_shape(d)
+    assert d["candidates"][0]["id"] == "generated_config_stale" and d["status"] == "needs_check"
+    assert d["recommended_fix"]["rerun_from"] == "configure_task" and "設定は変えずに" in d["recommended_fix"]["change"]
+    mimic = next(c for c in d["candidates"] if c["id"] == "mimic_task_not_one_object_container")
+    assert mimic["support"] == "not_supported" and mimic["fix"] == ""
