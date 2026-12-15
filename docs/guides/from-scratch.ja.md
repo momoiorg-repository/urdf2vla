@@ -150,7 +150,8 @@ configure_task が決めたもの）で手先が真下を向く姿勢を IK で�
 "next": ["configure_robot"]
 ```
 
-提案を使うと答え、`next` の工程からやり直します。
+`warnings` に「初期姿勢が特異姿勢に近い arm があります」と出ることがあります。これはいまの姿勢（関節がすべて 0、腕がまっすぐ
+上に伸びた姿勢）のことで、提案を使えば消えます。提案を使うと答え、`next` の工程からやり直します。
 
 ```bash
 urdf2vla answer --project projects/my_crx robot.default_pose=suggested

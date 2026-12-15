@@ -153,7 +153,9 @@ Use this suggested pose as the starting pose?
 "next": ["configure_robot"]
 ```
 
-Answer that you take the suggestion, then rerun from the `next` step:
+The `warnings` may say that an arm's initial pose is close to a singular pose. That is about the current pose (all joints
+at 0, the arm pointing straight up); it goes away once you take the suggestion. Answer that you take the suggestion, then
+rerun from the `next` step:
 
 ```bash
 urdf2vla answer --project projects/my_crx robot.default_pose=suggested
