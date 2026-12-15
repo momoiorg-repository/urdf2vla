@@ -25,6 +25,25 @@ CLEARANCE = 0.08  # m
 TIE_TOL = 1e-3
 
 
+def root_relative_targets(cfg: RobotConfig, task) -> tuple[dict[str, list[float]], float]:
+    """初期姿勢の提案の目標（arm ごとの TCP の位置）と台の上面の高さを、ロボットの root（base_pose）からの位置で返す。
+
+    task.yaml の台・home_tcp は env の座標で、ロボットは env の中の base_pose に置かれる。suggest_default_pose は root からの
+    位置を受け取って root の位置を足すので、ここで base_pose の位置を引く（公式の FANUC の xacro のように、URDF の world の下で
+    土台が持ち上がっているロボットで、高さを二重に足さないように）。"""
+    bx, by, bz = cfg.base_pose.pos
+    cx, cy = task.table.center
+    targets: dict[str, list[float]] = {}
+    for k, arm in enumerate(cfg.arms):
+        if arm.name in task.home_tcp:
+            x, y, z = task.home_tcp[arm.name]
+        else:
+            side = 0.0 if len(cfg.arms) == 1 else (0.15 if arm.name == "left" else -0.15 if arm.name == "right" else 0.15 * (1 - 2 * k))
+            x, y, z = cx, cy + side, task.table.top_z + 0.20
+        targets[arm.name] = [x - bx, y - by, z - bz]
+    return targets, task.table.top_z - bz
+
+
 def pick_candidate(cands: list[dict]) -> dict:
     """IK の解の候補から 1 つ選ぶ。どのマシンでも同じものを選ぶ。
 
@@ -65,7 +84,7 @@ def suggest_default_pose(
     sim, robot, cfg: RobotConfig, tcp_targets: dict[str, list[float]], seed_count: int = 6,
     table_top: float | None = None, clear_bodies: dict[str, list[int]] | None = None,
 ) -> dict:  # fmt: skip
-    """arm ごとに TCP を tcp_targets[arm]（ワールド座標）へ真下向きで置く関節角を探す。
+    """arm ごとに TCP を tcp_targets[arm]（ロボットの root からの位置。root_relative_targets）へ真下向きで置く関節角を探す。
 
     table_top（ロボットの root からの台の上面の高さ）と clear_bodies（arm ごとの、台から離す剛体の番号: 肘から先）を渡すと、
     それらが台の上面から CLEARANCE 以上離れた解を優先する（収束した解のうちで）。"""

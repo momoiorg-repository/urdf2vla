@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from urdf2vla.sim.pose_suggest import TIE_TOL, pick_candidate
 
 
@@ -40,3 +42,20 @@ def test_flags_come_first():
 def test_full_tie_keeps_search_order():
     a, b = _c("a", (0, 0, 0, -0.5), 0.4), _c("b", (0, 0, 0, -0.5), 0.4 + TIE_TOL / 2)
     assert pick_candidate([a, b])["name"] == "a"
+
+
+def test_suggestion_targets_are_relative_to_a_raised_base():
+    # 公式の FANUC の xacro は world の下で土台を 0.75 m 持ち上げる。台（env の座標）は土台と同じ高さに置かれる。
+    # suggest_default_pose は root からの位置を受け取るので、高さを二重に足さない（足すと目標が 1.7 m になり届かない）
+    from types import SimpleNamespace as NS
+
+    from urdf2vla.sim.pose_suggest import root_relative_targets
+
+    cfg = NS(base_pose=NS(pos=[0.0, 0.0, 0.75]), arms=[NS(name="main")])
+    task = NS(table=NS(center=[0.611, 0.0], top_z=0.75), home_tcp={})
+    targets, top = root_relative_targets(cfg, task)
+    assert targets["main"] == pytest.approx([0.611, 0.0, 0.2]) and top == pytest.approx(0.0)
+    # 土台が原点なら、env の座標のまま（いままでと同じ）
+    cfg0 = NS(base_pose=NS(pos=[0.0, 0.0, 0.0]), arms=[NS(name="main")])
+    task0 = NS(table=NS(center=[0.352, 0.0], top_z=0.0), home_tcp={"main": [0.35, 0.0, 0.25]})
+    assert root_relative_targets(cfg0, task0) == ({"main": [0.35, 0.0, 0.25]}, 0.0)

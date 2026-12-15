@@ -213,18 +213,10 @@ def run(project: Project, args, result: SkillResult, app=None) -> None:
     answer = project.answers().get("robot.default_pose")
     if not_down and project.has_generated("task.yaml") and answer is None:
         from urdf2vla.schema.task import TaskConfig
-        from urdf2vla.sim.pose_suggest import suggest_default_pose
+        from urdf2vla.sim.pose_suggest import root_relative_targets, suggest_default_pose
 
         task = TaskConfig.model_validate(project.read_generated("task.yaml"))
-        cx, cy = task.table.center
-        top_z = task.table.top_z
-        targets = {}
-        for k, arm in enumerate(cfg.arms):
-            if arm.name in task.home_tcp:
-                targets[arm.name] = list(task.home_tcp[arm.name])
-            else:
-                side = 0.0 if len(cfg.arms) == 1 else (0.15 if arm.name == "left" else -0.15 if arm.name == "right" else 0.15 * (1 - 2 * k))
-                targets[arm.name] = [cx, cy + side, task.table.top_z + 0.20]
+        targets, top_z = root_relative_targets(cfg, task)  # root からの位置（台・home_tcp は env の座標）
         try:
             from urdf2vla.sim.pose_suggest import CLEARANCE
 
