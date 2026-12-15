@@ -28,7 +28,8 @@ attach one and how to swap it for another. To try the full workflow with a bundl
     ```
 
     Other CRX models expand the same way — `bash examples/crx3ia/fetch_urdf.sh crx10ia_l` (also `crx5ia`, `crx10ia`,
-    `crx10ia_lp`, `crx20ia_l`, `crx30ia`). urdf2vla is tested with the CRX-3iA.
+    `crx10ia_lp`, `crx20ia_l`, `crx30ia`). The example files (`examples/crx3ia/`) are tested with the CRX-3iA. All seven
+    models were run through Mimic with the steps in [Build a robot from its description, from scratch](from-scratch.md#verified).
 
 === "Universal Robots UR5"
 

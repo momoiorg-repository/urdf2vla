@@ -25,7 +25,8 @@ URDF を公開していて、多くの産業用ロボットと同じく CRX に�
     ```
 
     ほかの CRX も同じように展開できます: `bash examples/crx3ia/fetch_urdf.sh crx10ia_l`（ほかに `crx5ia`、`crx10ia`、
-    `crx10ia_lp`、`crx20ia_l`、`crx30ia`）。urdf2vla で確かめているのは CRX-3iA です。
+    `crx10ia_lp`、`crx20ia_l`、`crx30ia`）。この例のファイル（`examples/crx3ia/`）で確かめているのは CRX-3iA です。7 機種とも、
+    [ロボットの記述からゼロで作る](from-scratch.md#verified)手順で Mimic まで通ることを確かめました。
 
 === "Universal Robots UR5"
 

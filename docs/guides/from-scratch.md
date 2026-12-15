@@ -80,8 +80,9 @@ ROS 2 sourced, the plain `xacro` gives the same URDF.
     - If a package is in another repository (`パッケージ … が見つかりません`, package not found), add
       `--package-path <that folder>`.
 
-FANUC's xacro lifts the robot's base 0.75 m off the floor (`base_joint` under `world`). urdf2vla keeps that height,
-puts a grey stand under the base in the simulation, and sets the table to the base height.
+Most of FANUC's xacro files (the CRX-5iA among them) lift the robot's base 0.75 m off the floor (`base_joint` under
+`world`; the CRX-3iA and CRX-10iA/LP use 0 m). urdf2vla keeps that height, puts a grey stand under a raised base in the
+simulation, and sets the table to the base height.
 
 ## 3. Create the project and answer the first question {#init}
 
@@ -184,7 +185,7 @@ the scene there.
 <figure markdown="span">
   ![CRX-5iA launch_sim images (left, right and wrist cameras)](../assets/scratch_crx5ia_snapshots.jpg){ width="900" }
   <figcaption>The CRX-5iA built from FANUC's description (<code>snapshots/</code>, left, right and wrist cameras). The grey
-  stand under the base is only for looks: urdf2vla adds it because the base sits 0.75 m up.</figcaption>
+  stand under the base is only for looks: urdf2vla adds it because the CRX-5iA's description puts the base 0.75 m up.</figcaption>
 </figure>
 
 !!! note "Wrist camera orientation"
@@ -284,10 +285,18 @@ facts and checks from `diagnose` before you answer.
 ## Models checked {#verified}
 
 These steps (1–7, with 2 source demonstrations from `--device scripted` and Mimic with `--num-demos 10`) were run for
-seven CRX models on an RTX 5080 machine.
+seven CRX models on an RTX 5080 machine (2026-12-15). Every model asked the same two questions (gripper, starting pose);
+the only difference in the steps is the model name.
 
-| Model | Suggested starting pose | `launch_sim` | Mimic (successes / attempts) |
-|---|---|---|---|
-| CRX-5iA | J1 0.214 … J6 −0.214 | ok | 10 / 10 |
+| Model | Base height (xacro) | Table center (in front of the robot) | Suggested starting pose J1–J6 [rad] | `launch_sim` | Mimic (successes / attempts) |
+|---|---|---|---|---|---|
+| CRX-3iA | 0 m | 0.35 m | 0.32, 0.20, 0.31, 0, −1.68, −0.32 | ok | 10 / 10 |
+| CRX-5iA | 0.75 m | 0.61 m | 0.21, 0.43, 0.27, 0, −1.41, −0.21 | ok | 10 / 10 |
+| CRX-10iA | 0.75 m | 0.74 m | 0.20, 0.45, 0.01, 0, −1.13, −0.20 | ok | 10 / 10 |
+| CRX-10iA/L | 0.75 m | 0.83 m | 0.18, 0.58, −0.09, 0, −0.90, −0.18 | ok | 10 / 10 |
+| CRX-10iA/LP | 0 m | 0.74 m | 0.20, 0.63, −0.34, 0, −0.61, −0.20 | ok | 10 / 10 |
+| CRX-20iA/L | 0.75 m | 0.83 m | 0.18, 0.58, −0.09, 0, −0.90, −0.18 | ok | 10 / 10 |
+| CRX-30iA | 0.75 m | 1.05 m | 0.18, 0.63, −0.25, 0, −0.69, −0.18 | ok | 10 / 10 |
 
-<!-- the other models are added once checked -->
+`configure_task` places the table from the arm's length. The Mimic counts are one run under these conditions (2 scripted
+source demonstrations, the cube), not the success rate of a trained model.
