@@ -6,9 +6,12 @@
 
 from __future__ import annotations
 
-import torch
+from typing import TYPE_CHECKING
 
 from urdf2vla.schema.robot import ArmConfig, RobotConfig
+
+if TYPE_CHECKING:
+    import torch
 
 ITERS = 200
 POS_TOL = 0.01  # m
@@ -17,10 +20,33 @@ ROT_TOL = 0.05  # rad
 # 肘から先の剛体の原点を、台の上面からこれ以上離す（原点は関節の中心なので、筐体の半径の分）。
 # IK は台を知らないので、肘を下げた解（UR5 では肘が台の上 3.5 cm）を選ぶと、初期姿勢で腕が台にめり込む
 CLEARANCE = 0.08  # m
+# 点数の差がこれより小さい候補は同点とみなす。手首の向きが 90° 違う 2 つの解は、最後の関節が変わるだけなので
+# 最小の余裕・特異値がまったく同じになり（FANUC CRX-3iA）、どちらが選ばれるかが GPU の数値の差で変わっていた
+TIE_TOL = 1e-3
+
+
+def pick_candidate(cands: list[dict]) -> dict:
+    """IK の解の候補から 1 つ選ぶ。どのマシンでも同じものを選ぶ。
+
+    cands: 探索の順の候補。score = (収束していない, 台に近い, 特異姿勢に近い, 連続値: 小さいほどよい)、
+    mean_margin = 関節限界からの余裕の平均。
+    1. 収束・台からの高さ・特異姿勢でないことを、この順に満たすもの
+    2. その中で連続値（収束したものは -(最小の余裕 + 2·最小特異値)、しないものは誤差）が最良から TIE_TOL 以内のもの
+    3. その中で余裕の平均が最大から TIE_TOL 以内のもの（最小の余裕が同じなら、ほかの関節も限界から遠い方）
+    4. それでも同点なら探索の順で最初のもの
+    """
+    flags = min(tuple(c["score"][:3]) for c in cands)
+    pool = [c for c in cands if tuple(c["score"][:3]) == flags]
+    best = min(c["score"][3] for c in pool)
+    pool = [c for c in pool if c["score"][3] <= best + TIE_TOL]
+    mean = max(c["mean_margin"] for c in pool)
+    return next(c for c in pool if c["mean_margin"] >= mean - TIE_TOL)
 
 
 def _target_rotation(arm: ArmConfig, yaw_90: bool, device) -> torch.Tensor:
     """ik_body の接近方向をワールド -Z に、指の開閉方向をワールド Y（or X）に合わせる回転行列。"""
+    import torch
+
     a = torch.tensor(arm.approach_axis, dtype=torch.float32, device=device)
     f = torch.tensor(arm.finger_axis or [0.0, 1.0, 0.0], dtype=torch.float32, device=device)
     f = f - (f @ a) * a
@@ -43,6 +69,7 @@ def suggest_default_pose(
 
     table_top（ロボットの root からの台の上面の高さ）と clear_bodies（arm ごとの、台から離す剛体の番号: 肘から先）を渡すと、
     それらが台の上面から CLEARANCE 以上離れた解を優先する（収束した解のうちで）。"""
+    import torch
     from isaaclab.controllers import DifferentialIKController, DifferentialIKControllerCfg
     from isaaclab.utils.math import quat_error_magnitude, quat_from_matrix
 
@@ -78,7 +105,7 @@ def suggest_default_pose(
             r = torch.rand(len(ids), generator=gen).to(device)
             seeds.append(lo[ids] + r * (hi[ids] - lo[ids]))
 
-        best = None
+        cands = []
         for yaw_90 in (False, True):
             rot = _target_rotation(arm, yaw_90, device)
             q_des = quat_from_matrix(rot.unsqueeze(0))
@@ -107,8 +134,9 @@ def suggest_default_pose(
                 if bool(lim.any()):
                     m = torch.min(q[0, ids] - lo[ids], hi[ids] - q[0, ids]) / (hi[ids] - lo[ids] + 1e-6)
                     margin = float(m[lim].min())
+                    mean_margin = float(m[lim].mean())
                 else:
-                    margin = 0.5
+                    margin = mean_margin = 0.5
                 # 範囲のない関節は初期値（seed）から大きく回り込んでいない方がよい（実機で巻き付かない）
                 margin -= 0.05 * float((q[0, ids][~lim]).abs().sum()) if bool((~lim).any()) else 0.0
                 ok = pos_err < POS_TOL and rot_err < ROT_TOL
@@ -122,9 +150,11 @@ def suggest_default_pose(
                     clearance = float(z.min()) - table_top
                 clear = clearance is None or clearance >= CLEARANCE
                 score = (0 if ok else 1, 0 if clear else 1, 0 if well else 1, -(margin + 2.0 * min(sigma, 0.2)) if ok else pos_err + rot_err)
-                if best is None or score < best[0]:
-                    best = (score, q[0, ids].clone(), pos_err, rot_err, ok, margin, sigma, clearance)
-        _, q_best, pos_err, rot_err, ok, margin, sigma, clearance = best
+                cands.append({"score": score, "mean_margin": mean_margin, "yaw_90": yaw_90, "q": q[0, ids].clone(), "pos_err": pos_err,
+                              "rot_err": rot_err, "ok": ok, "margin": margin, "sigma": sigma, "clearance": clearance})  # fmt: skip
+        chosen = pick_candidate(cands)
+        q_best, pos_err, rot_err, ok = chosen["q"], chosen["pos_err"], chosen["rot_err"], chosen["ok"]
+        margin, sigma, clearance = chosen["margin"], chosen["sigma"], chosen["clearance"]
         q_full[0, ids] = q_best
         for j, i in zip(arm.joints, ids):
             result["joint_pos"][j] = round(float(q_best[ids.index(i)]), 4)
@@ -136,6 +166,17 @@ def suggest_default_pose(
             "limit_margin": round(margin, 3),
             "manipulability_sigma_min": round(sigma, 4),
             "table_clearance": None if clearance is None else round(clearance, 3),  # 肘から先の剛体の原点の、台の上面からの高さ [m]
+            "wrist_yaw_90": chosen["yaw_90"],
+            # 手首の向きごとの最良の候補（選んだ理由を後から確かめられるように）
+            "candidates": {
+                ("yaw_90" if y else "yaw_0"): {
+                    "score": [round(float(v), 6) for v in c["score"]],
+                    "mean_margin": round(c["mean_margin"], 6),
+                    "joint_pos": [round(float(v), 4) for v in c["q"]],
+                }
+                for y in (False, True)
+                for c in [pick_candidate([c for c in cands if c["yaw_90"] == y])]
+            },
         }
     # arm 以外の関節は現在の初期姿勢のまま
     for j, v in cfg.default_pose.items():

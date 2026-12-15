@@ -17,7 +17,7 @@ Homepage = "https://github.com/momoiorg-repository/urdf2vla"
 Documentation = "https://momoiorg-repository.github.io/urdf2vla/"
 
 [project.optional-dependencies]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "numpy", "pillow"]  # numpy・pillow: GR00T 側のコード（urdf2vla.gr00t）の試験が使う
 # urdf2vla view（ブラウザで URDF・TCP・カメラを確認し、質問に答える画面）
 view = ["viser>=1.0", "yourdfpy>=0.0.56", "trimesh>=4.0"]
 # ドキュメントのサイト（mkdocs serve / mkdocs build）

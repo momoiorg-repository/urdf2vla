@@ -91,6 +91,15 @@ def cmd_init(args) -> int:
         result.fail(f"{root}/project.yaml は既にあります（上書きするなら --force）")
         return _emit(result)
     template = None
+    from_model = getattr(args, "from_model", None)
+    if from_model:
+        from urdf2vla.models import PUBLISHED, example_for
+
+        example = example_for(from_model)
+        if example is None:
+            result.fail(f"知らないモデルです: {from_model}（--from-model に使えるもの: {', '.join(PUBLISHED)}）")
+            return _emit(result)
+        args.from_ = str(example)
     if args.from_:
         src = Path(args.from_).resolve()
         template = src.read_text()
@@ -102,10 +111,12 @@ def cmd_init(args) -> int:
     elif args.urdf:
         urdf = Path(args.urdf).expanduser().resolve()
     else:
-        result.fail("--urdf か --from を指定してください")
+        result.fail("--urdf か --from（--from-model）を指定してください")
         return _emit(result)
     if not urdf.exists():
-        result.fail(f"URDF が見つかりません: {urdf}")
+        fetch = Path(args.from_).resolve().parent / "fetch_urdf.sh" if args.from_ else None
+        hint = f"（この例の URDF は同梱していません。先に bash {os.path.relpath(fetch)} で取得してください）" if fetch and fetch.exists() else ""
+        result.fail(f"URDF が見つかりません: {urdf}{hint}")
         return _emit(result)
     root.mkdir(parents=True, exist_ok=True)
     rel = os.path.relpath(urdf, root)
@@ -116,11 +127,40 @@ def cmd_init(args) -> int:
         text = re.sub(r"(?m)^(\s*urdf:\s*).*$", lambda m: m.group(1) + rel, template, count=1)
         if args.name:
             text = re.sub(r"(?m)^name:.*$", f"name: {args.name}", text, count=1)
+        if from_model:
+            from urdf2vla.models import pin_default_pose
+
+            text = pin_default_pose(text, from_model)
     else:
         text = PROJECT_TEMPLATE.format(name=args.name or root.name, urdf=rel)
     (root / "project.yaml").write_text(text)
     result.outputs["project"] = str(root / "project.yaml")
     result.next = ["inspect_robot"]
+    if from_model:
+        from urdf2vla.models import download, install_modality, model_dir
+
+        dest = model_dir(root, from_model)
+        if not args.no_download:
+            print(f"[urdf2vla] downloading {from_model} → {dest}（約 12 GB）", file=sys.stderr, flush=True)
+            try:
+                download(from_model, dest)
+            except Exception as e:  # noqa: BLE001  ネットワーク・認証の失敗はそのまま伝える
+                result.fail(f"{from_model} を取得できませんでした（{type(e).__name__}: {e}）。hf auth login を確かめるか、--no-download で作ってから hf download {from_model} --local-dir {dest} で取得してください。")
+                return _emit(result)
+            mod = install_modality(dest, root)
+            if mod is None:
+                result.fail(f"{dest} に urdf2vla_modality_*.py がありません（urdf2vla で学習したモデルではないかもしれません）")
+                return _emit(result)
+            result.outputs["modality"] = str(mod)
+        result.outputs["model"] = str(dest)
+        model_rel = os.path.relpath(dest, root)
+        result.data = {
+            "evaluate": f"urdf2vla evaluate_vla --project {args.dir} --model {model_rel} --episodes 20 --video",
+            "steps_before_evaluate": [s for s in PIPELINE if s not in ("collect_dataset", "convert_dataset", "train_vla", "evaluate_vla")],
+        }
+        if args.no_download:
+            result.warnings.append(f"モデルはまだ取得していません: hf download {from_model} --local-dir {dest} の後、"
+                                   f"{model_rel}/urdf2vla_modality_*.py を datasets/demos_gr00t/ にコピーしてください。")
     return _emit(result)
 
 
@@ -400,6 +440,8 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("dir")
     s.add_argument("--urdf", help="ロボットの URDF")
     s.add_argument("--from", dest="from_", help="例の project.yaml から作る（examples/*/project.yaml）")
+    s.add_argument("--from-model", dest="from_model", help="公開した学習済みモデル（Hugging Face の ID）と同じロボット・初期姿勢で作り、モデルを training/ に取得する")
+    s.add_argument("--no-download", action="store_true", help="--from-model: モデルを取得しない（プロジェクトだけ作る）")
     s.add_argument("--name")
     s.add_argument("--force", action="store_true")
 

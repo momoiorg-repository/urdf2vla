@@ -5,7 +5,7 @@
 | Command | What it does |
 |---|---|
 | `urdf2vla doctor [--offline]` | Check the machine: GPU driver, Docker and the NVIDIA Container Toolkit, images and containers, disk, NVIDIA's asset server, and access to the GR00T model on Hugging Face. Changes nothing; each problem comes with its fix. `--offline` skips the two network checks (asset server and Hugging Face). |
-| `urdf2vla init DIR --urdf URDF` | Create a project for a URDF. `--from examples/<robot>/project.yaml` starts from an example instead. |
+| `urdf2vla init DIR --urdf URDF` | Create a project for a URDF. `--from examples/<robot>/project.yaml` starts from an example instead; `--from-model <hf model>` starts from a [published model](models.md#use-a-model) (same robot and training starting pose) and downloads it. |
 | `urdf2vla <skill> --project DIR [options]` | Run one step (see below). `urdf2vla <skill> --help` lists its options. |
 | `urdf2vla status --project DIR` | Each step's last result and what to run next. Generated files that miss an `overrides` value are listed under `stale`; steps that ran before `project.yaml` or `answers.yaml` last changed are listed under `inputs_changed_after`. |
 | `urdf2vla answer --project DIR key=value …` | Record answers to questions in `answers.yaml`. Values are YAML: `'robot.default_pose={j1: 0.0, j2: 0.3}'`. |
