@@ -21,10 +21,9 @@ def _mimic_configs(project: Project, result: SkillResult):
 
     c = load_configs(project)
     if len(c.task.objects) != 1 or not c.task.target.is_container:
-        result.fail(
-            "Mimic は物体 1 つと容器のタスクで使います。project.yaml の task.objects を 1 つ（例: [color_cube]）にし、"
-            "configure_task からやり直してください。"
-        )
+        from urdf2vla.schema.task import mimic_task_message
+
+        result.fail(mimic_task_message(len(c.task.objects), c.task.target.is_container))
         return None
     if c.vla is None or c.teleop is None:
         result.fail("vla_interface.yaml / teleop.yaml がありません。configure_vla_interface と setup_teleoperation を先に実行してください。")

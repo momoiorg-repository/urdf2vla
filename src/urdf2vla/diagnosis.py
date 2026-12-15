@@ -716,6 +716,27 @@ def analyze_errors(ctx: Ctx, facts: Facts) -> tuple[str, list[dict]]:
                    how_to_check="robot.default_pose と URDF の limit を比べる。", fix="robot.default_pose を範囲の中にする（ユーザに確認）。",
                    rerun_from="configure_robot", ask_user=True)
         return "import_robot.default_pose_out_of_limits", [c1, c2]
+    # record_source_demos・generate_mimic: Mimic は物体 1 つと容器のタスクで使う（工程の前の検査。何も記録していない）
+    if "Mimic は物体 1 つと容器のタスクで使います" in text:
+        t = ctx.task()
+        objs = [o.get("key") or o.get("name") for o in t.get("objects") or []]
+        target = t.get("target") or {}
+        container = target.get("asset") is not None
+        f_o = facts.add("生成されたタスクの物体", objs, "generated/task.yaml: objects[].key")
+        f_t = facts.add("置き場所と、それが容器（アセットのあるもの）か", {"key": target.get("key"), "container": container},
+                        "generated/task.yaml: target.key・target.asset")
+        bad = len(objs) != 1 or not container
+        want = []
+        if len(objs) != 1:
+            want.append("task.objects を 1 つ（例: [color_cube]）")
+        if not container:
+            want.append("task.container を容器（klt_bin または plastic_tray）")
+        c = _cand("mimic_task_not_one_object_container", "Mimic の条件（物体 1 つと容器）を、いまのタスクが満たしていない。",
+                  "supported" if bad else "not_supported", [f_o, f_t] if bad else [], [] if bad else [f_o, f_t],
+                  how_to_check="generated/task.yaml の objects の数と target を見る（project.yaml の task を変えた後は configure_task を実行したか）。",
+                  fix="project.yaml の " + "、".join(want) + "にする（どの物体にするかはユーザが決める）。" if bad else "",
+                  rerun_from="configure_task", ask_user=True)
+        return "mimic.task_not_one_object_container", [c]
     # configure_task: グリッパの開きに入る物体が無い
     mo = re.search(r"グリッパの開き（([\d.]+) cm）に入る物体がありません", text)
     if mo:

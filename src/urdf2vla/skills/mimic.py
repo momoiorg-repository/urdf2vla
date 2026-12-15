@@ -23,7 +23,7 @@ from urdf2vla.result import SkillResult
 from urdf2vla.runtime.config import load_runtime
 from urdf2vla.runtime.dispatch import run_sim_skill
 from urdf2vla.schema.robot import RobotConfig
-from urdf2vla.schema.task import TaskConfig
+from urdf2vla.schema.task import TaskConfig, mimic_task_message
 
 _STEP_TEXT = {  # 工程ごとに端末（stderr）に出す案内。結果の JSON は stdout
     "mimic_source": "元のデモを記録しています",
@@ -103,7 +103,7 @@ def _mimic_problem(project: Project) -> str | None:
         return "Mimic の Pick & Place にはグリッパが要ります。"
     task = TaskConfig.model_validate(project.read_generated("task.yaml"))
     if len(task.objects) != 1 or not task.target.is_container:
-        return "Mimic は物体 1 つと容器のタスクで使います。project.yaml の task.objects を 1 つ（例: [color_cube]）にし、configure_task からやり直してください。"
+        return mimic_task_message(len(task.objects), task.target.is_container)
     return None
 
 

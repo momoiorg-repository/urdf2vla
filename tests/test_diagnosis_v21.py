@@ -388,3 +388,22 @@ def test_fixes_that_record_again_always_ask_the_user(tmp_path):
     assert d["recommended_fix"]["requires_user_confirmation"] is True
     assert d["next_safe_action"]["action"].startswith("ユーザに確認してから直す")
     assert _by_id(d, "dataset_non_finite")["fix_requires_user"] is True
+
+
+def test_mimic_needs_one_object_and_a_container(tmp_path):
+    # 第3回の練習で起きた: 既定の 4 つの物体のまま record_source_demos を実行した。エラー文の直し方と診断が一致する
+    _write(tmp_path, "project.yaml", {"name": "t", "robot": {"urdf": "robot.urdf"}})
+    _write(tmp_path, "generated/task.yaml", {"objects": [{"key": k} for k in ("apple", "lime", "pear", "color_cube")],
+                                             "target": {"key": "klt_bin", "asset": "https://example/klt.usd", "pos": [0.6, -0.15]}})
+    err = "Mimic は物体 1 つと容器のタスクで使います。project.yaml の task.objects を 1 つ（例: [color_cube]）にし、configure_task からやり直してください。"
+    _write(tmp_path, "logs/latest_record_source_demos.json", SkillResult(skill="record_source_demos", status="error", errors=[err]).model_dump_json())
+    d = _diag(Project(tmp_path), "record_source_demos")
+    _check_shape(d)
+    assert d["failure_kind"] == "mimic.task_not_one_object_container" and d["status"] == "identified"
+    fix = d["recommended_fix"]
+    assert fix["rerun_from"] == "configure_task" and fix["requires_user_confirmation"] and "task.objects" in fix["change"]
+    assert "task.container" not in fix["change"]  # 置き場所は容器なので変えない
+    # 置き場所が円（容器でない）なら、それも直す
+    _write(tmp_path, "generated/task.yaml", {"objects": [{"key": "color_cube"}], "target": {"key": "disc", "pos": [0.6, -0.15]}})
+    fix = _diag(Project(tmp_path), "record_source_demos")["recommended_fix"]
+    assert "task.container" in fix["change"] and "task.objects" not in fix["change"]
