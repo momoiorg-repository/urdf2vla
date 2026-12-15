@@ -110,6 +110,9 @@ def cmd_init(args) -> int:
         urdf = (src.parent / Path(raw_urdf).expanduser()).resolve()
     elif args.urdf:
         urdf = Path(args.urdf).expanduser().resolve()
+        if urdf.suffix == ".xacro":
+            result.fail(f"{urdf.name} は xacro です。先に URDF に展開してください: urdf2vla xacro {args.urdf} -o {Path(args.dir) / 'robot' / (urdf.name.split('.')[0] + '.urdf')}")
+            return _emit(result)
     else:
         result.fail("--urdf か --from（--from-model）を指定してください")
         return _emit(result)
@@ -161,6 +164,39 @@ def cmd_init(args) -> int:
         if args.no_download:
             result.warnings.append(f"モデルはまだ取得していません: hf download {from_model} --local-dir {dest} の後、"
                                    f"{model_rel}/urdf2vla_modality_*.py を datasets/demos_gr00t/ にコピーしてください。")
+    return _emit(result)
+
+
+def cmd_xacro(args) -> int:
+    """xacro を URDF に展開する（ROS がなくても $(find pkg) を解決する）。"""
+    from urdf2vla.urdf.xacro_expand import expand
+
+    result = SkillResult(skill="xacro")
+    src = Path(args.file).expanduser()
+    if not src.exists():
+        result.fail(f"ファイルが見つかりません: {src}")
+        return _emit(result)
+    if args.output:
+        out = Path(args.output).expanduser()
+    elif src.name.endswith(".urdf.xacro"):
+        out = src.with_name(src.name[: -len(".xacro")])
+    else:
+        out = src.with_suffix(".urdf")
+    mappings = {}
+    for a in args.args:
+        if ":=" not in a:
+            result.fail(f"xacro の引数は name:=value の形で書いてください: {a}")
+            return _emit(result)
+        k, v = a.split(":=", 1)
+        mappings[k] = v
+    try:
+        used = expand(src, out, mappings, [Path(p).expanduser() for p in args.package_path])
+    except Exception as e:  # noqa: BLE001 - xacro の誤り（include・引数・パッケージ）をそのまま伝える
+        result.fail(f"xacro の展開に失敗しました: {e}")
+        return _emit(result)
+    result.outputs["urdf"] = str(out)
+    result.data["packages"] = used
+    result.next = ["init"]
     return _emit(result)
 
 
@@ -445,6 +481,12 @@ def build_parser() -> argparse.ArgumentParser:
     s.add_argument("--name")
     s.add_argument("--force", action="store_true")
 
+    s = sub.add_parser("xacro", help="xacro を URDF に展開する（ROS がなくても $(find pkg) を、記述のリポジトリの package.xml から解決する）")
+    s.add_argument("file", help="展開する .xacro（例: robot/crx5ia.urdf.xacro）")
+    s.add_argument("args", nargs="*", help="xacro の引数 name:=value（例: ur_type:=ur5）")
+    s.add_argument("-o", "--output", help="書き出す URDF（既定: 同じ場所の .urdf）")
+    s.add_argument("--package-path", action="append", default=[], help="パッケージを探す追加のフォルダ（既定: .xacro のある git のリポジトリ全体）")
+
     s = sub.add_parser("skills", help="Skill 一覧")
     s.add_argument("--json", action="store_true")
 
@@ -485,6 +527,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.cmd == "init":
             return cmd_init(args)
+        if args.cmd == "xacro":
+            return cmd_xacro(args)
         if args.cmd == "skills":
             return cmd_skills(args)
         if args.cmd == "status":
