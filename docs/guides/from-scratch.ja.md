@@ -246,7 +246,7 @@ urdf2vla diagnose --project projects/my_crx
 "observed": [{"id": "F1", "fact": "工程のエラー", …},
              {"id": "F2", "fact": "生成されたタスクの物体", "value": ["apple", "lime", "pear", "color_cube"]},
              {"id": "F3", "fact": "置き場所と、それが容器（アセットのあるもの）か", "value": {"key": "klt_bin", "container": true}}]
-"recommended_fix": {"change": "project.yaml の task.objects を 1 つ（例: [color_cube]。いまは 4 つ）にする（どの物体にするかはユーザが決める）。",
+"recommended_fix": {"change": "project.yaml の task.objects を 1 つ（例: [color_cube]）にする（どの物体にするかはユーザが決める）。",
                     "requires_user_confirmation": true, "rerun_from": "configure_task"}
 ```
 
