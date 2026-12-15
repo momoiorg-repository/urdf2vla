@@ -256,6 +256,19 @@ def cmd_status(args) -> int:
         stale = []
     if stale:
         out["stale"] = stale
+        try:  # 古い生成物があれば、次はそれを作り直すいちばん前の工程（その先に進むと古い設定のまま記録してしまう）
+            from urdf2vla.diagnosis_evidence import (
+                REGENERATED_BY,
+                project_override_drift,
+            )
+
+            gens = [g for g in (REGENERATED_BY.get(d["file"]) for d in project_override_drift(project)) if g in PIPELINE]
+            if gens:
+                first = min(gens, key=PIPELINE.index)
+                if not out["next"] or out["next"][0] not in PIPELINE or PIPELINE.index(first) < PIPELINE.index(out["next"][0]):
+                    out["next"] = [first]
+        except Exception:  # noqa: BLE001, S110 - next の補正の失敗で status を止めない
+            pass
     try:  # project.yaml・answers.yaml を、最後に実行した後に変えた工程。どの値が関係するかは分からないので、変えた値を使う工程からやり直す
         from urdf2vla.diagnosis_evidence import inputs_changed
 

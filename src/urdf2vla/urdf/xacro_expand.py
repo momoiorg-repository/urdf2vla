@@ -61,7 +61,9 @@ def expand(xacro_file: Path, output: Path, mappings: dict[str, str], package_pat
     used: dict[str, str] = {}
 
     def ros_find(name: str) -> str:
-        from ament_index_python.packages import get_package_share_directory  # ROS 2 を読み込んでいるときだけある
+        from ament_index_python.packages import (
+            get_package_share_directory,  # ROS 2 を読み込んでいるときだけある
+        )
 
         return get_package_share_directory(name)
 
@@ -72,7 +74,7 @@ def expand(xacro_file: Path, output: Path, mappings: dict[str, str], package_pat
         try:
             used[name] = ros_find(name)
             return used[name]
-        except Exception:  # noqa: BLE001 - ROS 2 がない・パッケージがない
+        except Exception:  # noqa: BLE001, S110 - ROS 2 がない・パッケージがない（下でまとめて伝える）
             pass
         searched = ", ".join(str(r) for r in roots)
         raise LookupError(

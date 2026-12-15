@@ -268,7 +268,14 @@ def test_status_and_skills_warn_about_stale_generated(tmp_path):
     assert stale_warnings(p, "configure_robot") == []  # まだ使わない
     out = subprocess.run([sys.executable, "-c", "import sys; from urdf2vla.cli import main; sys.exit(main())", "status", "--project", str(tmp_path)],
                          capture_output=True, text=True, check=False)
-    assert json.loads(out.stdout)["stale"] == stale_warnings(p)
+    status = json.loads(out.stdout)
+    assert status["stale"] == stale_warnings(p)
+    # launch_sim まで済んでいても、次は先の工程ではなく、古い生成物を作り直す工程
+    done = ["inspect_robot", "configure_robot", "configure_task", "configure_camera", "import_robot", "launch_sim"]
+    (tmp_path / "state.json").write_text(json.dumps({k: {"status": "ok"} for k in done}))
+    out = subprocess.run([sys.executable, "-c", "import sys; from urdf2vla.cli import main; sys.exit(main())", "status", "--project", str(tmp_path)],
+                         capture_output=True, text=True, check=False)
+    assert json.loads(out.stdout)["next"] == ["configure_task"]
 
 
 def test_collect_frozen_camera_uses_launch_evidence(tmp_path):
