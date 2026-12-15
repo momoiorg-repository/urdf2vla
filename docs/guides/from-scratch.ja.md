@@ -50,6 +50,8 @@ CRX の機種ごとのファイルは `fanuc_crx_description/robot/<機種>.urdf
     `robot/` に xacro（`*.urdf.xacro`）、`meshes/` に形状のファイルがあります。展開するのは、`<robot name="…">` で始まる
     いちばん外側の xacro です（中で `xacro:include` するマクロのファイルではありません）。URDF そのもの（`*.urdf`）が
     公開されていれば、次の節は飛ばして、その URDF を `robot/` に置きます。
+    記述は `robot/` の中に clone かコピーします。別の場所へのシンボリックリンクにすると、メッシュを探すときにたどらず、
+    シミュレーションのコンテナ（プロジェクトのあるリポジトリだけを読む）からも読めません。
 
 ## 2. xacro を URDF に展開する {#xacro}
 

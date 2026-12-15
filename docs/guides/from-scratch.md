@@ -50,6 +50,8 @@ Each CRX model has `fanuc_crx_description/robot/<model>.urdf.xacro` (`crx3ia`, `
     xacro files (`*.urdf.xacro`) in `urdf/` or `robot/` and shape files in `meshes/`. Expand the outermost xacro, the
     one that starts with `<robot name="…">`, not a macro file that others `xacro:include`. If the maker publishes a
     URDF (`*.urdf`), skip the next section and put that URDF in `robot/`.
+    Clone or copy the description into `robot/`. A symbolic link to somewhere else isn't followed when meshes are
+    looked up, and the simulation container (which reads only the repository the project is in) can't read it either.
 
 ## 2. Expand the xacro into a URDF {#xacro}
 
