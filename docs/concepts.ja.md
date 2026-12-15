@@ -62,7 +62,8 @@ urdf2vla/                        ← git clone した urdf2vla（ここでコマ
 （`suggestion`）が入っています。答え方は 3 つです。
 
 - `project.yaml` の `robot:` の下に書く。分かっていることを先に書いておけば、質問されません。
-- `urdf2vla answer --project … key=value` で答える（`answers.yaml` に入ります）。提案を使うなら `key=suggested`。
+- `urdf2vla answer --project … key=value` で答える（`answers.yaml` に入ります）。初期姿勢の提案を使うなら
+  `robot.default_pose=suggested`。
 - [`urdf2vla view`](guides/view.md) で、ロボットを 3D で見ながら答える（同じ `answers.yaml` に保存します）。
 
 答えたら、結果の `next` の工程から実行し直します。出る質問の一覧は

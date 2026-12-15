@@ -237,8 +237,23 @@ overrides:        # change generated values without editing generated/
 Other CRX models expand with the same script — `bash examples/crx3ia/fetch_urdf.sh crx10ia_l` (also `crx5ia`,
 `crx10ia`, `crx10ia_lp`, `crx20ia_l`, `crx30ia`). The example files (`examples/crx3ia/`) are tested with the CRX-3iA.
 
-The steps are the same as above (`inspect_robot` through `import_robot`, `answer`, `launch_sim`). With the CRX-3iA
-you'll see:
+The steps are the same as above:
+
+```bash
+urdf2vla inspect_robot    --project projects/crx3ia
+urdf2vla configure_robot  --project projects/crx3ia
+urdf2vla configure_task   --project projects/crx3ia
+urdf2vla configure_camera --project projects/crx3ia
+urdf2vla import_robot     --project projects/crx3ia   # needs_input: robot.default_pose
+urdf2vla answer --project projects/crx3ia robot.default_pose=suggested
+urdf2vla configure_robot  --project projects/crx3ia
+urdf2vla configure_task   --project projects/crx3ia
+urdf2vla configure_camera --project projects/crx3ia
+urdf2vla import_robot     --project projects/crx3ia
+urdf2vla launch_sim       --project projects/crx3ia
+```
+
+With the CRX-3iA you'll see:
 
 - **`configure_robot`** — *mounting the Robotiq 2F-85 on `fanuc_flange`*. The hand questions (which link is the hand,
   which way the fingers open) are not asked, because the gripper's geometry comes from the asset.
@@ -256,7 +271,8 @@ you'll see:
   cameras. The arm comes from FANUC's URDF; the gripper was attached by urdf2vla.</figcaption>
 </figure>
 
-The published model's data was recorded by the scripted controller (`--device scripted`):
+The published model's data (50 demonstrations) was recorded by the scripted controller (`--device scripted`). To try
+the flow, 10 are enough:
 
 ```bash
 urdf2vla configure_vla_interface --project projects/crx3ia
